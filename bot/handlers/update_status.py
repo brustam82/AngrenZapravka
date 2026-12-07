@@ -1,61 +1,116 @@
-from aiogram import Router
+from html import escape as esc
+
+from aiogram import F, Router
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
-from bot.config import STATUSES
-from bot.database import get_all_stations, get_station, update_station_status
-from bot.keyboards import main_menu, stations_list_keyboard, status_choice_keyboard
+from bot.database import (
+    get_all_stations,
+    get_station,
+    get_user_marks_count,
+    update_station_status,
+)
+from bot.geo import haversine_km
+from bot.i18n import STATUS_LABELS, get_title, is_button, t
+from bot.keyboards import location_request_keyboard, main_menu, stations_list_keyboard, status_choice_keyboard
 
 router = Router()
 
 
-@router.message(lambda m: m.text == "✅ Обновить статус")
-async def choose_station(message: Message) -> None:
+class UpdateStatusForm(StatesGroup):
+    choosing = State()
+
+
+@router.message(F.text.func(lambda text: is_button("update", text)))
+async def choose_station(message: Message, state: FSMContext, lang: str) -> None:
     stations = await get_all_stations()
     if not stations:
-        await message.answer(
-            "Список заправок пуст. Добавь первую через «➕ Добавить заправку».",
-            reply_markup=main_menu(),
-        )
+        await message.answer(t("status_empty", lang), reply_markup=main_menu(lang))
         return
+
+    await state.set_state(UpdateStatusForm.choosing)
     await message.answer(
-        "Выбери заправку, на которой ты сейчас находишься:",
-        reply_markup=stations_list_keyboard(stations),
+        t("choose_station_for_update", lang),
+        reply_markup=stations_list_keyboard(stations, lang),
+    )
+    await message.answer(
+        t("send_location_prompt", lang), reply_markup=location_request_keyboard(lang)
     )
 
 
-@router.callback_query(lambda c: c.data == "noop")
+@router.message(UpdateStatusForm.choosing, F.text.func(lambda text: is_button("cancel", text)))
+async def cancel_update(message: Message, state: FSMContext, lang: str) -> None:
+    await state.clear()
+    await message.answer(t("cancelled", lang), reply_markup=main_menu(lang))
+
+
+@router.message(UpdateStatusForm.choosing, F.location)
+async def nearest_for_update(message: Message, state: FSMContext, lang: str) -> None:
+    stations = await get_all_stations()
+    if not stations:
+        await state.clear()
+        await message.answer(t("status_empty", lang), reply_markup=main_menu(lang))
+        return
+
+    user_lat, user_lon = message.location.latitude, message.location.longitude
+    nearest = min(
+        stations, key=lambda s: haversine_km(user_lat, user_lon, s.latitude, s.longitude)
+    )
+
+    await state.clear()
+    await message.answer(
+        t("nearest_station_found", lang, name=esc(nearest.name)), reply_markup=main_menu(lang)
+    )
+    await message.answer(
+        t("choose_status_for_station", lang, name=esc(nearest.name)),
+        reply_markup=status_choice_keyboard(nearest.id, lang),
+    )
+
+
+@router.callback_query(F.data == "noop")
 async def noop(callback: CallbackQuery) -> None:
     await callback.answer()
 
 
-@router.callback_query(lambda c: c.data.startswith("select_station:"))
-async def choose_status(callback: CallbackQuery) -> None:
+@router.callback_query(F.data.startswith("select_station:"))
+async def choose_status(callback: CallbackQuery, state: FSMContext, lang: str) -> None:
     station_id = int(callback.data.split(":")[1])
     station = await get_station(station_id)
     if not station:
-        await callback.answer("Заправка не найдена, возможно её удалили.", show_alert=True)
+        await callback.answer(t("station_not_found", lang), show_alert=True)
         return
 
+    await state.clear()
     await callback.message.edit_text(
-        f"Заправка: {station.name}\nВыбери текущий статус:",
-        reply_markup=status_choice_keyboard(station_id),
+        t("choose_status_for_station", lang, name=esc(station.name)),
+        reply_markup=status_choice_keyboard(station_id, lang),
     )
     await callback.answer()
 
 
-@router.callback_query(lambda c: c.data.startswith("set_status:"))
-async def set_status(callback: CallbackQuery) -> None:
+@router.callback_query(F.data.startswith("set_status:"))
+async def set_status(callback: CallbackQuery, lang: str) -> None:
     _, station_id_str, status_key = callback.data.split(":")
     station_id = int(station_id_str)
     station = await get_station(station_id)
     if not station:
-        await callback.answer("Заправка не найдена, возможно её удалили.", show_alert=True)
+        await callback.answer(t("station_not_found", lang), show_alert=True)
         return
 
-    await update_station_status(station_id, status_key, callback.from_user.id)
+    user_id = callback.from_user.id
+    previous_views = await update_station_status(station_id, status_key, user_id)
+    marks_count = await get_user_marks_count(user_id)
 
-    status_label = STATUSES.get(status_key, status_key)
-    await callback.message.edit_text(
-        f"Спасибо, статус обновлён! ✅\n\n{station.name} — {status_label}"
-    )
+    status_label = STATUS_LABELS[status_key][lang]
+    text = t("status_updated", lang, name=esc(station.name), status=status_label)
+
+    if previous_views > 0:
+        text += t("feedback_views", lang, n=previous_views)
+
+    title = get_title(marks_count, lang)
+    if title:
+        text += t("title_line", lang, title=title, count=marks_count)
+
+    await callback.message.edit_text(text)
     await callback.answer()

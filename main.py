@@ -3,12 +3,15 @@ import logging
 import os
 
 from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiohttp import web
 
 from bot.config import BOT_TOKEN
 from bot.database import init_db, seed_if_empty
 from bot.handlers import get_main_router
+from bot.middlewares import LanguageMiddleware
 from bot.seed_data import SEED_STATIONS
 
 # Render Free Web Service требует открытый HTTP-порт, иначе деплой считается
@@ -33,8 +36,10 @@ async def run_bot() -> None:
     await init_db()
     await seed_if_empty(SEED_STATIONS)
 
-    bot = Bot(token=BOT_TOKEN)
+    bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     dp = Dispatcher(storage=MemoryStorage())
+    dp.message.outer_middleware(LanguageMiddleware())
+    dp.callback_query.outer_middleware(LanguageMiddleware())
     dp.include_router(get_main_router())
 
     await bot.delete_webhook(drop_pending_updates=True)

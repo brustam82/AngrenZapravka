@@ -1,0 +1,104 @@
+from html import escape as esc
+
+from aiogram import F, Router
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import CallbackQuery, Message
+
+from bot.config import NEAREST_RESULTS_LIMIT
+from bot.database import Station, get_all_stations, record_views
+from bot.geo import haversine_km
+from bot.i18n import FUEL_LABELS, STATUS_LABELS, STATUS_NO_DATA, is_button, rank_emoji, t
+from bot.keyboards import fuel_type_keyboard, location_request_keyboard, main_menu, route_button
+
+router = Router()
+
+
+class NearestForm(StatesGroup):
+    waiting_fuel = State()
+    waiting_location = State()
+
+
+@router.message(F.text.func(lambda text: is_button("nearest", text)))
+async def choose_fuel(message: Message, state: FSMContext, lang: str) -> None:
+    await state.set_state(NearestForm.waiting_fuel)
+    await message.answer(
+        t("nearest_choose_fuel", lang), reply_markup=fuel_type_keyboard("nearest_fuel", lang)
+    )
+
+
+@router.callback_query(NearestForm.waiting_fuel, F.data.startswith("nearest_fuel:"))
+async def ask_location(callback: CallbackQuery, state: FSMContext, lang: str) -> None:
+    fuel_type = callback.data.split(":")[1]
+    await state.update_data(fuel_type=fuel_type)
+    await state.set_state(NearestForm.waiting_location)
+    await callback.message.edit_text(
+        f"{FUEL_LABELS[fuel_type][lang]}\n\n" + t("nearest_send_location", lang)
+    )
+    await callback.message.answer(
+        t("send_location_prompt", lang), reply_markup=location_request_keyboard(lang)
+    )
+    await callback.answer()
+
+
+@router.message(NearestForm.waiting_location, F.text.func(lambda text: is_button("cancel", text)))
+async def cancel_nearest(message: Message, state: FSMContext, lang: str) -> None:
+    await state.clear()
+    await message.answer(t("cancelled", lang), reply_markup=main_menu(lang))
+
+
+@router.message(NearestForm.waiting_location, F.location)
+async def show_nearest(message: Message, state: FSMContext, lang: str) -> None:
+    data = await state.get_data()
+    fuel_type = data["fuel_type"]
+    await state.clear()
+
+    stations = [s for s in await get_all_stations() if s.fuel_type == fuel_type]
+    user_lat, user_lon = message.location.latitude, message.location.longitude
+
+    def distance(s: Station) -> float:
+        return haversine_km(user_lat, user_lon, s.latitude, s.longitude)
+
+    working = sorted(
+        (s for s in stations if s.status == "working" and not s.is_stale()), key=distance
+    )
+
+    if working:
+        top = working[:NEAREST_RESULTS_LIMIT]
+        await record_views([s.id for s in top])
+        await message.answer(t("nearest_results_header", lang), reply_markup=main_menu(lang))
+        for i, station in enumerate(top, start=1):
+            address = t("nearest_item_address", lang, address=esc(station.address)) if station.address else ""
+            text = t(
+                "nearest_item",
+                lang,
+                medal=rank_emoji(i),
+                name=esc(station.name),
+                dist=round(distance(station), 1),
+                address=address,
+            )
+            await message.answer(text, reply_markup=route_button(station.latitude, station.longitude, lang))
+        return
+
+    if not stations:
+        await message.answer(t("status_empty", lang), reply_markup=main_menu(lang))
+        return
+
+    nearest = min(stations, key=distance)
+    await record_views([nearest.id])
+    status_label = (
+        STATUS_NO_DATA[lang]
+        if nearest.is_stale() or nearest.status == "unknown"
+        else STATUS_LABELS[nearest.status][lang]
+    )
+    await message.answer(t("nearest_none_found", lang), reply_markup=main_menu(lang))
+    address = t("nearest_item_address", lang, address=esc(nearest.address)) if nearest.address else ""
+    text = t(
+        "nearest_item",
+        lang,
+        medal="📍",
+        name=f"{esc(nearest.name)} — {status_label}",
+        dist=round(distance(nearest), 1),
+        address=address,
+    )
+    await message.answer(text, reply_markup=route_button(nearest.latitude, nearest.longitude, lang))

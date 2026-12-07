@@ -1,11 +1,13 @@
-from aiogram import Router, F
+from html import escape as esc
+
+from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
-from bot.config import FUEL_TYPES
 from bot.database import add_station
-from bot.keyboards import fuel_type_keyboard, main_menu, skip_address_keyboard
+from bot.i18n import FUEL_LABELS, is_button, t
+from bot.keyboards import fuel_type_keyboard, main_menu
 
 router = Router()
 
@@ -13,78 +15,52 @@ router = Router()
 class AddStationForm(StatesGroup):
     waiting_name = State()
     waiting_fuel_type = State()
-    waiting_address = State()
+    waiting_location = State()
 
 
-@router.message(lambda m: m.text == "➕ Добавить заправку")
-async def start_add_station(message: Message, state: FSMContext) -> None:
+@router.message(F.text.func(lambda text: is_button("add", text)))
+async def start_add_station(message: Message, state: FSMContext, lang: str) -> None:
     await state.set_state(AddStationForm.waiting_name)
-    await message.answer(
-        "Как называется заправка? Напиши название (например: АГЗС «Нурафшон»).",
-        reply_markup=main_menu(),
-    )
+    await message.answer(t("add_ask_name", lang), reply_markup=main_menu(lang))
 
 
 @router.message(AddStationForm.waiting_name)
-async def got_name(message: Message, state: FSMContext) -> None:
+async def got_name(message: Message, state: FSMContext, lang: str) -> None:
     name = (message.text or "").strip()
     if not name:
-        await message.answer("Пришли, пожалуйста, название текстом.")
+        await message.answer(t("add_name_empty", lang))
         return
     await state.update_data(name=name)
     await state.set_state(AddStationForm.waiting_fuel_type)
-    await message.answer(
-        "Какое топливо на этой заправке?",
-        reply_markup=fuel_type_keyboard(prefix="new_fuel"),
-    )
+    await message.answer(t("add_ask_fuel", lang), reply_markup=fuel_type_keyboard("new_fuel", lang))
 
 
 @router.callback_query(AddStationForm.waiting_fuel_type, F.data.startswith("new_fuel:"))
-async def got_fuel_type(callback: CallbackQuery, state: FSMContext) -> None:
+async def got_fuel_type(callback: CallbackQuery, state: FSMContext, lang: str) -> None:
     fuel_key = callback.data.split(":")[1]
     await state.update_data(fuel_type=fuel_key)
-    await state.set_state(AddStationForm.waiting_address)
+    await state.set_state(AddStationForm.waiting_location)
     await callback.message.edit_text(
-        f"Топливо: {FUEL_TYPES[fuel_key]}\n\n"
-        "Пришли геолокацию заправки (скрепка → Локация) или напиши адрес текстом.",
-        reply_markup=skip_address_keyboard(),
+        t("add_ask_location", lang, fuel=FUEL_LABELS[fuel_key][lang])
     )
     await callback.answer()
 
 
-async def _finish(
-    state: FSMContext,
-    address: str | None,
-    latitude: float | None,
-    longitude: float | None,
-) -> str:
+@router.message(AddStationForm.waiting_location, F.location)
+async def got_location(message: Message, state: FSMContext, lang: str) -> None:
     data = await state.get_data()
     name = data["name"]
     fuel_type = data["fuel_type"]
-    await add_station(name, fuel_type, address, latitude, longitude)
-    await state.clear()
-    return f"Спасибо! Заправка «{name}» ({FUEL_TYPES[fuel_type]}) добавлена в список. ✅"
-
-
-@router.message(AddStationForm.waiting_address, F.location)
-async def got_location(message: Message, state: FSMContext) -> None:
-    text = await _finish(
-        state,
-        address=None,
-        latitude=message.location.latitude,
-        longitude=message.location.longitude,
+    await add_station(
+        name, fuel_type, None, message.location.latitude, message.location.longitude
     )
-    await message.answer(text, reply_markup=main_menu())
+    await state.clear()
+    await message.answer(
+        t("add_done", lang, name=esc(name), fuel=FUEL_LABELS[fuel_type][lang]),
+        reply_markup=main_menu(lang),
+    )
 
 
-@router.message(AddStationForm.waiting_address, F.text)
-async def got_address_text(message: Message, state: FSMContext) -> None:
-    text = await _finish(state, address=message.text.strip(), latitude=None, longitude=None)
-    await message.answer(text, reply_markup=main_menu())
-
-
-@router.callback_query(AddStationForm.waiting_address, F.data == "skip_address")
-async def skip_address(callback: CallbackQuery, state: FSMContext) -> None:
-    text = await _finish(state, address=None, latitude=None, longitude=None)
-    await callback.message.edit_text(text)
-    await callback.answer()
+@router.message(AddStationForm.waiting_location)
+async def need_location(message: Message, lang: str) -> None:
+    await message.answer(t("add_need_location", lang))
