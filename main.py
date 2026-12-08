@@ -6,10 +6,10 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import BotCommand
+from aiogram.types import BotCommand, BotCommandScopeChat
 from aiohttp import web
 
-from bot.config import BOT_TOKEN
+from bot.config import ADMIN_IDS, BOT_TOKEN
 from bot.database import init_db, seed_if_empty
 from bot.handlers import get_main_router
 from bot.middlewares import LanguageMiddleware
@@ -54,6 +54,16 @@ async def run_bot() -> None:
             BotCommand(command="profile", description="Mening hissam / Мой вклад"),
         ]
     )
+
+    # /edit и /delete скрыты от обычных пользователей — показываются только
+    # в персональном меню команд администратора (ADMIN_IDS), сама проверка
+    # прав всё равно дублируется внутри handlers/admin.py.
+    admin_commands = [
+        BotCommand(command="edit", description="Zapravkani tahrirlash / Редактировать заправку"),
+        BotCommand(command="delete", description="Zapravkani o'chirish / Удалить заправку"),
+    ]
+    for admin_id in ADMIN_IDS:
+        await bot.set_my_commands(admin_commands, scope=BotCommandScopeChat(chat_id=admin_id))
 
     await bot.delete_webhook(drop_pending_updates=True)
     await dp.start_polling(bot)

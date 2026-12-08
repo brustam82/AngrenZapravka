@@ -1,0 +1,228 @@
+from html import escape as esc
+
+from aiogram import F, Router
+from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import CallbackQuery, Message
+
+from bot.config import FUEL_TYPES, is_admin
+from bot.database import (
+    delete_station,
+    get_all_stations,
+    get_station,
+    update_station_field,
+    update_station_location,
+)
+from bot.i18n import FUEL_LABELS, t
+from bot.keyboards import (
+    admin_delete_confirm_keyboard,
+    admin_field_keyboard,
+    admin_fuel_keyboard,
+    admin_stations_keyboard,
+    main_menu,
+)
+
+router = Router()
+
+ALLOWED_TEXT_FIELDS = {"name", "address"}
+
+
+class AdminEditForm(StatesGroup):
+    waiting_text = State()
+    waiting_location = State()
+
+
+@router.message(Command("edit"))
+async def cmd_edit(message: Message, state: FSMContext, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await message.answer(t("admin_not_allowed", lang))
+        return
+
+    await state.clear()
+    stations = await get_all_stations()
+    if not stations:
+        await message.answer(t("status_empty", lang), reply_markup=main_menu(lang))
+        return
+    await message.answer(
+        t("admin_pick_station_edit", lang),
+        reply_markup=admin_stations_keyboard(stations, lang, "admin_edit_pick"),
+    )
+
+
+@router.message(Command("delete"))
+async def cmd_delete(message: Message, state: FSMContext, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await message.answer(t("admin_not_allowed", lang))
+        return
+
+    await state.clear()
+    stations = await get_all_stations()
+    if not stations:
+        await message.answer(t("status_empty", lang), reply_markup=main_menu(lang))
+        return
+    await message.answer(
+        t("admin_pick_station_delete", lang),
+        reply_markup=admin_stations_keyboard(stations, lang, "admin_delete_pick"),
+    )
+
+
+@router.callback_query(F.data.startswith("admin_edit_pick:"))
+async def pick_field(callback: CallbackQuery, lang: str) -> None:
+    if not is_admin(callback.from_user.id):
+        await callback.answer(t("admin_not_allowed", lang), show_alert=True)
+        return
+
+    station_id = int(callback.data.split(":")[1])
+    station = await get_station(station_id)
+    if not station:
+        await callback.answer(t("station_not_found", lang), show_alert=True)
+        return
+
+    await callback.message.edit_text(
+        t("admin_choose_field", lang, name=esc(station.name)),
+        reply_markup=admin_field_keyboard(station_id, lang),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("admin_field:"))
+async def choose_field(callback: CallbackQuery, state: FSMContext, lang: str) -> None:
+    if not is_admin(callback.from_user.id):
+        await callback.answer(t("admin_not_allowed", lang), show_alert=True)
+        return
+
+    _, field, station_id_str = callback.data.split(":")
+    station_id = int(station_id_str)
+    station = await get_station(station_id)
+    if not station:
+        await callback.answer(t("station_not_found", lang), show_alert=True)
+        return
+
+    if field == "fuel":
+        await callback.message.edit_text(
+            t("admin_choose_field", lang, name=esc(station.name)),
+            reply_markup=admin_fuel_keyboard(station_id, lang),
+        )
+        await callback.answer()
+        return
+
+    if field in ALLOWED_TEXT_FIELDS:
+        await state.update_data(station_id=station_id, field=field)
+        await state.set_state(AdminEditForm.waiting_text)
+        prompt_key = "admin_ask_name" if field == "name" else "admin_ask_address"
+        await callback.message.edit_text(t(prompt_key, lang))
+        await callback.answer()
+        return
+
+    if field == "location":
+        await state.update_data(station_id=station_id)
+        await state.set_state(AdminEditForm.waiting_location)
+        await callback.message.edit_text(t("admin_ask_location", lang))
+        await callback.answer()
+        return
+
+    await callback.answer()
+
+
+@router.message(AdminEditForm.waiting_text)
+async def got_new_text(message: Message, state: FSMContext, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await state.clear()
+        return
+
+    data = await state.get_data()
+    station_id = data["station_id"]
+    field = data["field"]
+    if field not in ALLOWED_TEXT_FIELDS:
+        await state.clear()
+        return
+
+    value = (message.text or "").strip()
+    if not value:
+        return
+
+    await update_station_field(station_id, field, value)
+    await state.clear()
+    station = await get_station(station_id)
+    await message.answer(
+        t("admin_field_updated", lang, name=esc(station.name)), reply_markup=main_menu(lang)
+    )
+
+
+@router.message(AdminEditForm.waiting_location, F.location)
+async def got_new_location(message: Message, state: FSMContext, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await state.clear()
+        return
+
+    data = await state.get_data()
+    station_id = data["station_id"]
+    await update_station_location(
+        station_id, message.location.latitude, message.location.longitude
+    )
+    await state.clear()
+    station = await get_station(station_id)
+    await message.answer(
+        t("admin_field_updated", lang, name=esc(station.name)), reply_markup=main_menu(lang)
+    )
+
+
+@router.callback_query(F.data.startswith("admin_set_fuel:"))
+async def set_fuel(callback: CallbackQuery, lang: str) -> None:
+    if not is_admin(callback.from_user.id):
+        await callback.answer(t("admin_not_allowed", lang), show_alert=True)
+        return
+
+    _, station_id_str, fuel_key = callback.data.split(":")
+    station_id = int(station_id_str)
+    if fuel_key not in FUEL_TYPES:
+        await callback.answer()
+        return
+
+    await update_station_field(station_id, "fuel_type", fuel_key)
+    station = await get_station(station_id)
+    await callback.message.edit_text(t("admin_field_updated", lang, name=esc(station.name)))
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("admin_delete_pick:"))
+async def confirm_delete(callback: CallbackQuery, lang: str) -> None:
+    if not is_admin(callback.from_user.id):
+        await callback.answer(t("admin_not_allowed", lang), show_alert=True)
+        return
+
+    station_id = int(callback.data.split(":")[1])
+    station = await get_station(station_id)
+    if not station:
+        await callback.answer(t("station_not_found", lang), show_alert=True)
+        return
+
+    await callback.message.edit_text(
+        t("admin_delete_confirm", lang, name=esc(station.name)),
+        reply_markup=admin_delete_confirm_keyboard(station_id, lang),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("admin_delete_confirm:"))
+async def do_delete(callback: CallbackQuery, lang: str) -> None:
+    if not is_admin(callback.from_user.id):
+        await callback.answer(t("admin_not_allowed", lang), show_alert=True)
+        return
+
+    station_id = int(callback.data.split(":")[1])
+    station = await get_station(station_id)
+    if not station:
+        await callback.answer(t("station_not_found", lang), show_alert=True)
+        return
+
+    await delete_station(station_id)
+    await callback.message.edit_text(t("admin_delete_done", lang, name=esc(station.name)))
+    await callback.answer()
+
+
+@router.callback_query(F.data == "admin_delete_cancel")
+async def cancel_delete(callback: CallbackQuery, lang: str) -> None:
+    await callback.message.edit_text(t("cancelled", lang))
+    await callback.answer()

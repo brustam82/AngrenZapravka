@@ -92,3 +92,57 @@ def route_button(lat: float, lng: float, lang: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[[InlineKeyboardButton(text=btn("route", lang), url=maps_route_link(lat, lng))]]
     )
+
+
+def admin_stations_keyboard(stations: list[Station], lang: str, prefix: str) -> InlineKeyboardMarkup:
+    rows = []
+    for fuel_key in FUEL_TYPES:
+        group = [s for s in stations if s.fuel_type == fuel_key]
+        if not group:
+            continue
+        rows.append(
+            [InlineKeyboardButton(text=f"— {FUEL_LABELS[fuel_key][lang]} —", callback_data="noop")]
+        )
+        for station in group:
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        text=station.name,
+                        callback_data=f"{prefix}:{station.id}",
+                    )
+                ]
+            )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def admin_field_keyboard(station_id: int, lang: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text=btn("edit_name", lang), callback_data=f"admin_field:name:{station_id}")],
+            [InlineKeyboardButton(text=btn("edit_address", lang), callback_data=f"admin_field:address:{station_id}")],
+            [InlineKeyboardButton(text=btn("edit_fuel", lang), callback_data=f"admin_field:fuel:{station_id}")],
+            [InlineKeyboardButton(text=btn("edit_location", lang), callback_data=f"admin_field:location:{station_id}")],
+            [InlineKeyboardButton(text=btn("edit_delete", lang), callback_data=f"admin_delete_pick:{station_id}")],
+        ]
+    )
+
+
+def admin_fuel_keyboard(station_id: int, lang: str) -> InlineKeyboardMarkup:
+    rows = [
+        [
+            InlineKeyboardButton(
+                text=FUEL_LABELS[key][lang], callback_data=f"admin_set_fuel:{station_id}:{key}"
+            )
+        ]
+        for key in FUEL_TYPES
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def admin_delete_confirm_keyboard(station_id: int, lang: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text=btn("confirm_delete", lang), callback_data=f"admin_delete_confirm:{station_id}")],
+            [InlineKeyboardButton(text=btn("cancel", lang), callback_data="admin_delete_cancel")],
+        ]
+    )

@@ -15,3 +15,13 @@ NEAREST_RESULTS_LIMIT = 3
 
 FUEL_TYPES = ("metan", "propan", "ai92")
 STATUSES = ("working", "closed", "queue", "low_fuel")
+
+# Telegram user_id администраторов, которым доступны /edit и /delete для
+# исправления неточностей в списке заправок (через запятую в ADMIN_IDS).
+ADMIN_IDS = {
+    int(uid.strip()) for uid in os.getenv("ADMIN_IDS", "").split(",") if uid.strip().isdigit()
+}
+
+
+def is_admin(user_id: int) -> bool:
+    return user_id in ADMIN_IDS

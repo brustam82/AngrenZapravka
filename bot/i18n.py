@@ -30,6 +30,12 @@ BUTTONS = {
     "choose_from_list": {"uz": "📋 Ro'yxatdan tanlash", "ru": "📋 Выбрать из списка"},
     "send_location": {"uz": "📍 Joylashuvni yuborish", "ru": "📍 Отправить геолокацию"},
     "route": {"uz": "🧭 Yandex Navigatorda ochish", "ru": "🧭 Открыть в Яндекс Навигаторе"},
+    "edit_name": {"uz": "✏️ Nomi", "ru": "✏️ Название"},
+    "edit_address": {"uz": "📍 Manzili", "ru": "📍 Адрес"},
+    "edit_fuel": {"uz": "⛽ Yoqilg'i turi", "ru": "⛽ Тип топлива"},
+    "edit_location": {"uz": "🧭 Joylashuvi", "ru": "🧭 Координаты"},
+    "edit_delete": {"uz": "🗑 Zapravkani o'chirish", "ru": "🗑 Удалить заправку"},
+    "confirm_delete": {"uz": "🗑 Ha, o'chirish", "ru": "🗑 Да, удалить"},
 }
 
 # Названия языков для переключателя — показываем язык, НА КОТОРЫЙ переключаем
@@ -284,6 +290,46 @@ TEXTS = {
             "Пока ни разу не обновлял(а) статус.\n"
             "✅ Начни через «Отметить статус»!"
         ),
+    },
+    "admin_not_allowed": {
+        "uz": "⛔ Bu buyruq faqat administrator uchun.",
+        "ru": "⛔ Эта команда только для администратора.",
+    },
+    "admin_pick_station_edit": {
+        "uz": "✏️ Qaysi zapravkani tahrirlaymiz?",
+        "ru": "✏️ Какую заправку редактируем?",
+    },
+    "admin_pick_station_delete": {
+        "uz": "🗑 Qaysi zapravkani o'chiramiz?",
+        "ru": "🗑 Какую заправку удаляем?",
+    },
+    "admin_choose_field": {
+        "uz": "⛽ <b>{name}</b>\n\nNimani o'zgartiramiz?",
+        "ru": "⛽ <b>{name}</b>\n\nЧто меняем?",
+    },
+    "admin_ask_name": {
+        "uz": "Yangi nomini yoz:",
+        "ru": "Пришли новое название:",
+    },
+    "admin_ask_address": {
+        "uz": "Yangi manzilni yoz:",
+        "ru": "Пришли новый адрес:",
+    },
+    "admin_ask_location": {
+        "uz": "📎 orqali yangi joylashuvni yubor:",
+        "ru": "📎 Пришли новую геолокацию:",
+    },
+    "admin_field_updated": {
+        "uz": "✅ Yangilandi.\n⛽ <b>{name}</b>",
+        "ru": "✅ Обновлено.\n⛽ <b>{name}</b>",
+    },
+    "admin_delete_confirm": {
+        "uz": "🗑 <b>{name}</b> ni rostdan o'chiramizmi? Bu amalni qaytarib bo'lmaydi.",
+        "ru": "🗑 Точно удалить <b>{name}</b>? Это действие нельзя отменить.",
+    },
+    "admin_delete_done": {
+        "uz": "🗑 O'chirildi: <b>{name}</b>.",
+        "ru": "🗑 Удалено: <b>{name}</b>.",
     },
 }
 

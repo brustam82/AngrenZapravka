@@ -185,6 +185,30 @@ async def add_station(
         return cursor.lastrowid
 
 
+async def update_station_field(station_id: int, field: str, value) -> None:
+    """Обновляет одно поле заправки. `field` берётся из фиксированного набора
+    в handlers/admin.py, а не из пользовательского ввода, поэтому подстановка
+    имени колонки в SQL здесь безопасна."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(f"UPDATE stations SET {field} = ? WHERE id = ?", (value, station_id))
+        await db.commit()
+
+
+async def update_station_location(station_id: int, latitude: float, longitude: float) -> None:
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            "UPDATE stations SET latitude = ?, longitude = ? WHERE id = ?",
+            (latitude, longitude, station_id),
+        )
+        await db.commit()
+
+
+async def delete_station(station_id: int) -> None:
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("DELETE FROM stations WHERE id = ?", (station_id,))
+        await db.commit()
+
+
 async def get_or_create_user_language(user_id: int) -> str:
     async with aiosqlite.connect(DB_PATH) as db:
         cursor = await db.execute("SELECT language FROM users WHERE user_id = ?", (user_id,))
