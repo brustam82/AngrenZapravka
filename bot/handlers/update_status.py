@@ -12,7 +12,7 @@ from bot.database import (
     update_station_status,
 )
 from bot.geo import haversine_km
-from bot.i18n import STATUS_LABELS, get_title, is_button, t
+from bot.i18n import STATUS_LABELS, get_title, is_button, step, t
 from bot.keyboards import location_request_keyboard, main_menu, stations_list_keyboard, status_choice_keyboard
 
 router = Router()
@@ -29,9 +29,10 @@ async def choose_station(message: Message, state: FSMContext, lang: str) -> None
         await message.answer(t("status_empty", lang), reply_markup=main_menu(lang))
         return
 
+    await state.clear()
     await state.set_state(UpdateStatusForm.choosing)
     await message.answer(
-        t("choose_station_for_update", lang),
+        t("choose_station_for_update", lang, step=step(1, 2, lang)),
         reply_markup=stations_list_keyboard(stations, lang),
     )
     await message.answer(
@@ -63,7 +64,7 @@ async def nearest_for_update(message: Message, state: FSMContext, lang: str) -> 
         t("nearest_station_found", lang, name=esc(nearest.name)), reply_markup=main_menu(lang)
     )
     await message.answer(
-        t("choose_status_for_station", lang, name=esc(nearest.name)),
+        t("choose_status_for_station", lang, step=step(2, 2, lang), name=esc(nearest.name)),
         reply_markup=status_choice_keyboard(nearest.id, lang),
     )
 
@@ -83,7 +84,7 @@ async def choose_status(callback: CallbackQuery, state: FSMContext, lang: str) -
 
     await state.clear()
     await callback.message.edit_text(
-        t("choose_status_for_station", lang, name=esc(station.name)),
+        t("choose_status_for_station", lang, step=step(2, 2, lang), name=esc(station.name)),
         reply_markup=status_choice_keyboard(station_id, lang),
     )
     await callback.answer()

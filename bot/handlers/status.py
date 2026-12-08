@@ -1,9 +1,10 @@
 import datetime
 
-from aiogram import F, Router
-from aiogram.types import Message
-
 from html import escape as esc
+
+from aiogram import F, Router
+from aiogram.fsm.context import FSMContext
+from aiogram.types import Message
 
 from bot.config import FUEL_TYPES
 from bot.database import Station, get_all_stations, record_views
@@ -64,7 +65,8 @@ async def build_status_text(lang: str) -> tuple[str, list[int]]:
 
 
 @router.message(F.text.func(lambda text: is_button("status", text)))
-async def show_status(message: Message, lang: str) -> None:
+async def show_status(message: Message, state: FSMContext, lang: str) -> None:
+    await state.clear()
     text, shown_ids = await build_status_text(lang)
     await record_views(shown_ids)
     await message.answer(text, reply_markup=main_menu(lang))

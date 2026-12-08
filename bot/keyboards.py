@@ -7,20 +7,31 @@ from aiogram.types import (
 
 from bot.config import FUEL_TYPES, STATUSES
 from bot.database import Station
-from bot.i18n import FUEL_LABELS, STATUS_LABELS, btn
+from bot.i18n import FUEL_LABELS, LANG_NAMES, STATUS_LABELS, btn, other_lang
 
 
 def main_menu(lang: str) -> ReplyKeyboardMarkup:
+    # Только 4 главных действия + "Ещё" — второстепенное (язык, помощь,
+    # профиль) спрятано на уровень глубже, чтобы не превращать меню в
+    # простыню кнопок.
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text=btn("status", lang))],
-            [KeyboardButton(text=btn("nearest", lang))],
-            [KeyboardButton(text=btn("update", lang))],
-            [KeyboardButton(text=btn("add", lang))],
-            [KeyboardButton(text=btn("how", lang))],
-            [KeyboardButton(text=btn("lang", lang))],
+            [KeyboardButton(text=btn("status", lang)), KeyboardButton(text=btn("nearest", lang))],
+            [KeyboardButton(text=btn("update", lang)), KeyboardButton(text=btn("add", lang))],
+            [KeyboardButton(text=btn("more", lang))],
         ],
         resize_keyboard=True,
+    )
+
+
+def more_menu(lang: str) -> InlineKeyboardMarkup:
+    dest_lang = other_lang(lang)
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text=btn("how", lang), callback_data="more:how")],
+            [InlineKeyboardButton(text=btn("profile", lang), callback_data="more:profile")],
+            [InlineKeyboardButton(text=LANG_NAMES[dest_lang], callback_data="more:lang")],
+        ]
     )
 
 

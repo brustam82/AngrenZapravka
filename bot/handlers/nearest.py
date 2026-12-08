@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery, Message
 from bot.config import NEAREST_RESULTS_LIMIT
 from bot.database import Station, get_all_stations, record_views
 from bot.geo import haversine_km
-from bot.i18n import FUEL_LABELS, STATUS_LABELS, STATUS_NO_DATA, is_button, rank_emoji, t
+from bot.i18n import FUEL_LABELS, STATUS_LABELS, STATUS_NO_DATA, is_button, rank_emoji, step, t
 from bot.keyboards import fuel_type_keyboard, location_request_keyboard, main_menu, route_button
 
 router = Router()
@@ -21,9 +21,11 @@ class NearestForm(StatesGroup):
 
 @router.message(F.text.func(lambda text: is_button("nearest", text)))
 async def choose_fuel(message: Message, state: FSMContext, lang: str) -> None:
+    await state.clear()
     await state.set_state(NearestForm.waiting_fuel)
     await message.answer(
-        t("nearest_choose_fuel", lang), reply_markup=fuel_type_keyboard("nearest_fuel", lang)
+        t("nearest_choose_fuel", lang, step=step(1, 2, lang)),
+        reply_markup=fuel_type_keyboard("nearest_fuel", lang),
     )
 
 
@@ -33,7 +35,7 @@ async def ask_location(callback: CallbackQuery, state: FSMContext, lang: str) ->
     await state.update_data(fuel_type=fuel_type)
     await state.set_state(NearestForm.waiting_location)
     await callback.message.edit_text(
-        f"{FUEL_LABELS[fuel_type][lang]}\n\n" + t("nearest_send_location", lang)
+        f"{FUEL_LABELS[fuel_type][lang]}\n\n" + t("nearest_send_location", lang, step=step(2, 2, lang))
     )
     await callback.message.answer(
         t("send_location_prompt", lang), reply_markup=location_request_keyboard(lang)

@@ -6,6 +6,7 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.types import BotCommand
 from aiohttp import web
 
 from bot.config import BOT_TOKEN
@@ -41,6 +42,18 @@ async def run_bot() -> None:
     dp.message.outer_middleware(LanguageMiddleware())
     dp.callback_query.outer_middleware(LanguageMiddleware())
     dp.include_router(get_main_router())
+
+    # Короткие описания команд в native-меню Telegram (кнопка "/" слева от
+    # поля ввода) — названия двуязычные, т.к. команда не привязана к языку
+    # конкретного пользователя.
+    await bot.set_my_commands(
+        [
+            BotCommand(command="start", description="Qayta ishga tushirish / Перезапустить"),
+            BotCommand(command="menu", description="Bosh menyu / Главное меню"),
+            BotCommand(command="help", description="Yordam / Помощь"),
+            BotCommand(command="profile", description="Mening hissam / Мой вклад"),
+        ]
+    )
 
     await bot.delete_webhook(drop_pending_updates=True)
     await dp.start_polling(bot)
