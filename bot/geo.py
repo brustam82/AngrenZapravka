@@ -84,6 +84,26 @@ def _parse_map_link(url: str) -> tuple[float, float] | None:
     return None
 
 
+SHORT_LINK_MARKERS = (
+    "yandex.ru/maps/-/",
+    "yandex.uz/maps/-/",
+    "yandex.com/maps/-/",
+    "maps.app.goo.gl",
+    "goo.gl/maps",
+)
+
+
+def is_short_map_link(text: str) -> bool:
+    """Короткие ссылки вида yandex.ru/maps/-/XXXXXXXX или maps.app.goo.gl/...
+    не содержат координат в самой ссылке — сервис подставляет их только после
+    перехода по ссылке на своей стороне. Разворачивать их с бэкенда ненадёжно
+    (у Яндекса агрессивный анти-бот фильтр на такие запросы), поэтому вместо
+    попытки распарсить такую ссылку пользователю показывают отдельную
+    подсказку (см. is_short_map_link в handlers)."""
+    lowered = text.lower()
+    return any(marker in lowered for marker in SHORT_LINK_MARKERS)
+
+
 def parse_location_input(text: str) -> tuple[float, float] | None:
     """Пытается достать координаты из произвольного текста: ссылки на
     Яндекс.Карты/Google Maps или просто "широта, долгота". Используется там,

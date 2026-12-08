@@ -251,6 +251,28 @@ TEXTS = {
             "Карты или просто «широта, долгота» (например: 41.0123, 70.0456)."
         ),
     },
+    "location_short_link": {
+        "uz": (
+            "😕 Bu — xaritaning qisqa havolasi («Поделиться» tugmasidan olingan), "
+            "unda koordinata yo'q — ular faqat Yandex serverida ochilganda paydo bo'ladi.\n\n"
+            "Buning o'rniga:\n"
+            "• «Поделиться» oynasida havola ostida chiqqan sonlarni (masalan: "
+            "41.0123, 70.0456) nusxalab yubor;\n"
+            "• yoki havolani brauzerda ochib, manzil satridagi TO'LIQ havolani "
+            "(ll= bilan) nusxalab yubor;\n"
+            "• yoki 📎 orqali geolokatsiya yubor."
+        ),
+        "ru": (
+            "😕 Это короткая ссылка карты (из кнопки «Поделиться») — в ней нет "
+            "координат, они подставляются только на сервере при переходе по ней.\n\n"
+            "Вместо неё:\n"
+            "• скопируй числа под ссылкой в окне «Поделиться» (например: "
+            "41.0123, 70.0456);\n"
+            "• или открой ссылку в браузере и скопируй ПОЛНУЮ ссылку из "
+            "адресной строки (с ll=);\n"
+            "• или пришли геолокацию через 📎."
+        ),
+    },
     "add_location_parse_failed": {
         "uz": (
             "😕 Joylashuvni aniqlab bo'lmadi. 📎 orqali geolokatsiya yubor, "

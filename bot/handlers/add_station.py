@@ -6,7 +6,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
 from bot.database import add_station
-from bot.geo import parse_location_input
+from bot.geo import is_short_map_link, parse_location_input
 from bot.i18n import FUEL_LABELS, is_button, step, t
 from bot.keyboards import fuel_type_keyboard, location_request_keyboard, main_menu
 
@@ -81,9 +81,13 @@ async def got_location(message: Message, state: FSMContext, lang: str) -> None:
 
 @router.message(AddStationForm.waiting_location, F.text)
 async def got_location_text(message: Message, state: FSMContext, lang: str) -> None:
-    coords = parse_location_input(message.text or "")
+    text = message.text or ""
+    coords = parse_location_input(text)
     if not coords:
-        await message.answer(t("add_location_parse_failed", lang))
+        if is_short_map_link(text):
+            await message.answer(t("location_short_link", lang))
+        else:
+            await message.answer(t("add_location_parse_failed", lang))
         return
     lat, lng = coords
     await _save_new_station(message, state, lang, lat, lng)

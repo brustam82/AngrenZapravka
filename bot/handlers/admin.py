@@ -14,7 +14,7 @@ from bot.database import (
     update_station_field,
     update_station_location,
 )
-from bot.geo import parse_location_input
+from bot.geo import is_short_map_link, parse_location_input
 from bot.i18n import FUEL_LABELS, t
 from bot.keyboards import (
     admin_delete_confirm_keyboard,
@@ -179,9 +179,13 @@ async def got_new_location_text(message: Message, state: FSMContext, lang: str) 
         await state.clear()
         return
 
-    coords = parse_location_input(message.text or "")
+    text = message.text or ""
+    coords = parse_location_input(text)
     if not coords:
-        await message.answer(t("admin_location_parse_failed", lang))
+        if is_short_map_link(text):
+            await message.answer(t("location_short_link", lang))
+        else:
+            await message.answer(t("admin_location_parse_failed", lang))
         return
 
     lat, lng = coords
