@@ -100,7 +100,18 @@ async def choose_status(callback: CallbackQuery, state: FSMContext, lang: str) -
         return
 
     await state.clear()
-    await callback.message.edit_text(
+    # Выбор станции из списка идёт параллельно с подсказкой "пришли
+    # геолокацию" (физическая клавиатура location_request_keyboard,
+    # отправленная в choose_station). Если пользователь выбрал станцию из
+    # списка, а не прислал геолокацию, эта физическая клавиатура всё ещё
+    # висит внизу экрана — без явного сброса на main_menu её "Отмена"
+    # осталась бы нажимаемой, но ничего не делающей (нет обработчика для
+    # неё вне состояния choosing), что выглядит как зависший бот.
+    await callback.message.edit_reply_markup(reply_markup=None)
+    await callback.message.answer(
+        t("nearest_station_found", lang, name=esc(station.name)), reply_markup=main_menu(lang)
+    )
+    await callback.message.answer(
         t("choose_status_for_station", lang, step=step(2, 2, lang), name=esc(station.name)),
         reply_markup=status_choice_keyboard(station_id, lang),
     )
