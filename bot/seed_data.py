@@ -1,116 +1,135 @@
 """
 Сид-список заправок Ангрена.
 
-is_placeholder=0 — станция найдена на Google Maps (поиск "АГЗС Ангрен" /
-"пропан Ангрен"), координаты взяты из карточки места на карте (как правило
-точность в пределах нескольких метров). Название, адрес и тип топлива всё
-равно стоит сверить на месте — Google Maps не всегда точно разделяет
-метан/пропан/АИ-92 для одной и той же точки.
+Актуализировано в декабре 2026 по данным Яндекс.Карт (категории "АЗС" и
+"АГЗС" для города Ангрен + точечные поисковые запросы "Метан Ангрен",
+"Пропан Ангрен", "АГЗС Ангрен" и т.д.). Несколько дублирующихся карточек
+на одном и том же месте (например "Propan Azs" и generic "АГЗС" в
+махалле Гафур Гулом) объединены в одну запись.
 
-is_placeholder=1 — реальной карточки на картах не нашлось (или тип топлива
-для найденной точки не подтверждён). Координаты — реалистичная оценка
-(подставлены в черте города рядом с другими известными заправками), их
-обязательно нужно проверить и поправить через "➕ Добавить заправку" или
-напрямую в БД, прежде чем доверять им для построения маршрута.
+is_placeholder=0 — станция подтверждена на Яндекс.Картах, координаты
+взяты из карточки места (ll=.../ссылка маршрута), есть реальные отзывы
+пользователей.
+
+is_placeholder=1 — карточка на Яндекс.Картах существует, но без отзывов
+и/или без точного адреса (использованы приблизительные/дефолтные
+координаты центра города) — стоит перепроверить на месте.
 """
 
 SEED_STATIONS = [
-    # --- Найдены на Google Maps, координаты реальные ---
+    # --- Газ (метан/пропан), подтверждены на Яндекс.Картах ---
+    {
+        "name": "Метан газ",
+        "fuel_type": "metan",
+        "address": "Ангрен, махалля Мустакиллик",
+        "latitude": 41.006604,
+        "longitude": 70.098605,
+        "is_placeholder": 0,
+    },
     {
         "name": "Propan Azs",
         "fuel_type": "propan",
-        "address": "Angren, Toshkent viloyati",
-        "latitude": 40.9930645,
-        "longitude": 70.0516857,
+        "address": "Ангрен, махалля Гафур Гулом",
+        "latitude": 40.987398,
+        "longitude": 70.060296,
         "is_placeholder": 0,
     },
     {
-        "name": "АЗС Saneg",
+        "name": "Ангрен нефть бизнес",
+        "fuel_type": "metan",
+        "address": "Ангрен, махалля Бустон, ул. Алишера Навоий, 189",
+        "latitude": 41.014340,
+        "longitude": 70.116778,
+        "is_placeholder": 0,
+    },
+    {
+        "name": "АЗС (Чинниобод)",
+        "fuel_type": "metan",
+        "address": "Ангрен, махалля Чинниобод, ул. Охангарон, 14Б",
+        "latitude": 41.031153,
+        "longitude": 70.139847,
+        "is_placeholder": 0,
+    },
+    {
+        "name": "Метан (Кимёгар)",
+        "fuel_type": "metan",
+        "address": "Ангрен, махалля Кимёгар",
+        "latitude": 40.995069,
+        "longitude": 70.060354,
+        "is_placeholder": 1,
+    },
+    # --- Бензин/ДТ (АЗС), подтверждены на Яндекс.Картах ---
+    {
+        "name": "Lukoil",
         "fuel_type": "ai92",
-        "address": "Angren, Toshkent viloyati (X3W7+WXG)",
-        "latitude": 40.997408,
-        "longitude": 70.066317,
+        "address": "Ангрен, махалля Янги Гушсой",
+        "latitude": 40.992292,
+        "longitude": 70.036707,
         "is_placeholder": 0,
     },
     {
-        "name": "Metan Gaz",
-        "fuel_type": "metan",
-        "address": "Angren, Toshkent viloyati (2462+36)",
-        "latitude": 41.0101888,
-        "longitude": 70.1005495,
-        "is_placeholder": 0,
-    },
-    {
-        "name": "Gaz Zapravka (KPG)",
-        "fuel_type": "metan",
-        "address": "Angren, Toshkent viloyati (23GF+GP4)",
-        "latitude": 41.0262668,
-        "longitude": 70.0743319,
-        "is_placeholder": 0,
-    },
-    {
-        "name": "АЗС (Angren)",
+        "name": "Carvon",
         "fuel_type": "ai92",
-        "address": "Angren, Toshkent viloyati (236P+X52)",
-        "latitude": 41.0123758,
-        "longitude": 70.0854051,
+        "address": "Ангрен, Do'stlik ko'chasi, 104",
+        "latitude": 40.993075,
+        "longitude": 70.052423,
         "is_placeholder": 0,
     },
     {
-        "name": "Angren Metan",
-        "fuel_type": "metan",
-        "address": "Angren, Toshkent viloyati (24JQ+GV)",
-        "latitude": 41.031367,
-        "longitude": 70.1396782,
-        "is_placeholder": 0,
-    },
-    {
-        "name": "Angren Metan (2)",
-        "fuel_type": "metan",
-        "address": "Angren, Toshkent viloyati (2486+VQ)",
-        "latitude": 41.0171329,
-        "longitude": 70.1118949,
-        "is_placeholder": 0,
-    },
-    {
-        "name": "АЗС №2",
+        "name": "Global Gas",
         "fuel_type": "ai92",
-        "address": "Angren, Toshkent viloyati",
-        "latitude": 41.0069048,
-        "longitude": 70.0915396,
+        "address": "Ангрен, ул. Алишера Навои, 1",
+        "latitude": 41.021427,
+        "longitude": 70.099499,
         "is_placeholder": 0,
     },
-    # --- Плейсхолдеры: координаты оценочные, требуют проверки на месте ---
     {
-        "name": 'АГЗС "Нурафшон" (ПЛЕЙСХОЛДЕР, проверить)',
-        "fuel_type": "propan",
-        "address": "массив Нурафшон, Ангрен (требует проверки)",
-        "latitude": 41.0050,
-        "longitude": 70.0800,
+        "name": "АЗС (Мустакиллик, 76)",
+        "fuel_type": "ai92",
+        "address": "Ангрен, махалля Мустакиллик, ул. Охангарон, 76",
+        "latitude": 41.009966,
+        "longitude": 70.098228,
+        "is_placeholder": 0,
+    },
+    {
+        "name": "АЗС (Дустлик, 122)",
+        "fuel_type": "ai92",
+        "address": "Ангрен, махалля Дустлик, ул. Охангарон, 122",
+        "latitude": 40.996941,
+        "longitude": 70.069060,
+        "is_placeholder": 0,
+    },
+    {
+        "name": "АЗС (ул. Дустона, 18)",
+        "fuel_type": "ai92",
+        "address": "Ангрен, ул. Дустона, 18",
+        "latitude": 41.026649,
+        "longitude": 70.074332,
+        "is_placeholder": 0,
+    },
+    {
+        "name": "АЗС (Янги Гушсой, Ёшлик 118)",
+        "fuel_type": "ai92",
+        "address": "Ангрен, махалля Янги Гушсой, ул. Ёшлик, 118",
+        "latitude": 40.987058,
+        "longitude": 70.035939,
+        "is_placeholder": 0,
+    },
+    # --- Найдены на Яндекс.Картах, но без отзывов/точного адреса ---
+    {
+        "name": "АЗС (Жигаристон)",
+        "fuel_type": "ai92",
+        "address": "Ангрен, махалля Жигаристон (требует проверки)",
+        "latitude": 41.017216,
+        "longitude": 70.181905,
         "is_placeholder": 1,
     },
     {
-        "name": 'АГЗС "Юбилейная" (ПЛЕЙСХОЛДЕР, проверить)',
-        "fuel_type": "propan",
-        "address": "ул. Юбилейная, Ангрен (требует проверки)",
-        "latitude": 41.0200,
-        "longitude": 70.0650,
-        "is_placeholder": 1,
-    },
-    {
-        "name": 'АГЗС "Чорвадор" (ПЛЕЙСХОЛДЕР, проверить)',
+        "name": "Metan eco",
         "fuel_type": "metan",
-        "address": "ул. Чорвадор, Ангрен (требует проверки)",
-        "latitude": 41.0220,
-        "longitude": 70.1200,
-        "is_placeholder": 1,
-    },
-    {
-        "name": 'АЗС "Олмалык йули" (ПЛЕЙСХОЛДЕР, проверить)',
-        "fuel_type": "ai92",
-        "address": "трасса на Алмалык, Ангрен (требует проверки)",
-        "latitude": 41.0000,
-        "longitude": 70.0300,
+        "address": "Ангрен (требует проверки)",
+        "latitude": 41.021427,
+        "longitude": 70.099499,
         "is_placeholder": 1,
     },
 ]
