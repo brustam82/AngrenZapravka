@@ -7,11 +7,16 @@ from aiogram.types import CallbackQuery, Message
 
 from bot.config import NEAREST_RESULTS_LIMIT
 from bot.database import Station, get_all_stations, record_views
-from bot.geo import haversine_km
+from bot.geo import haversine_km, maps_route_link
 from bot.i18n import FUEL_LABELS, STATUS_LABELS, STATUS_NO_DATA, is_button, rank_emoji, step, t
 from bot.keyboards import fuel_type_keyboard, location_request_keyboard, main_menu, route_button
 
 router = Router()
+
+
+def _address_link(station: Station) -> str:
+    link = maps_route_link(station.latitude, station.longitude)
+    return f'<a href="{link}">{esc(station.address)}</a>'
 
 
 class NearestForm(StatesGroup):
@@ -70,7 +75,7 @@ async def show_nearest(message: Message, state: FSMContext, lang: str) -> None:
         await record_views([s.id for s in top])
         await message.answer(t("nearest_results_header", lang), reply_markup=main_menu(lang))
         for i, station in enumerate(top, start=1):
-            address = t("nearest_item_address", lang, address=esc(station.address)) if station.address else ""
+            address = t("nearest_item_address", lang, address=_address_link(station)) if station.address else ""
             text = t(
                 "nearest_item",
                 lang,
@@ -94,7 +99,7 @@ async def show_nearest(message: Message, state: FSMContext, lang: str) -> None:
         else STATUS_LABELS[nearest.status][lang]
     )
     await message.answer(t("nearest_none_found", lang), reply_markup=main_menu(lang))
-    address = t("nearest_item_address", lang, address=esc(nearest.address)) if nearest.address else ""
+    address = t("nearest_item_address", lang, address=_address_link(nearest)) if nearest.address else ""
     text = t(
         "nearest_item",
         lang,

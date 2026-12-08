@@ -8,6 +8,7 @@ from aiogram.types import Message
 
 from bot.config import FUEL_TYPES
 from bot.database import Station, get_all_stations, record_views
+from bot.geo import maps_route_link
 from bot.i18n import FUEL_LABELS, STATUS_LABELS, STATUS_NO_DATA, is_button, t
 from bot.keyboards import main_menu
 
@@ -35,7 +36,8 @@ def format_station_line(station: Station, lang: str) -> str:
 
     line = f"⛽ <b>{esc(station.name)}</b>"
     if station.address:
-        line += f"\n   📍 {esc(station.address)}"
+        link = maps_route_link(station.latitude, station.longitude)
+        line += f'\n   <a href="{link}">📍 {esc(station.address)}</a>'
     line += f"\n   {status_label}"
 
     age = _age_text(station, lang)
