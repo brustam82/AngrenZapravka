@@ -14,6 +14,11 @@ from bot.keyboards import main_menu
 
 router = Router()
 
+# Тонкий разделитель между заправками внутри одной группы топлива — визуально
+# отделяет карточки друг от друга, не выглядя как отдельный блок (в отличие
+# от двойного пустого отступа между группами топлива).
+STATION_DIVIDER = "┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈"
+
 
 def _age_text(station: Station, lang: str) -> str:
     if not station.status_updated_at:
@@ -38,11 +43,12 @@ def format_station_line(station: Station, lang: str) -> str:
     if station.address:
         link = maps_route_link(station.latitude, station.longitude)
         line += f'\n   <a href="{link}">📍 {esc(station.address)}</a>'
-    line += f"\n   {status_label}"
 
+    status_line = f"   {status_label}"
     age = _age_text(station, lang)
     if age and not station.is_stale():
-        line += f" · 🕒 {age}"
+        status_line += f" · 🕒 {age}"
+    line += f"\n{status_line}"
     return line
 
 
@@ -58,12 +64,13 @@ async def build_status_text(lang: str) -> tuple[str, list[int]]:
         if not group:
             continue
         shown_ids.extend(s.id for s in group)
-        lines = [f"<b>{FUEL_LABELS[fuel_key][lang]}</b>"] + [
+        header = f"<b>{FUEL_LABELS[fuel_key][lang]}</b>"
+        station_block = f"\n{STATION_DIVIDER}\n".join(
             format_station_line(s, lang) for s in group
-        ]
-        blocks.append("\n\n".join(lines))
+        )
+        blocks.append(f"{header}\n\n{station_block}")
 
-    return "\n\n".join(blocks), shown_ids
+    return "\n\n\n".join(blocks), shown_ids
 
 
 @router.message(F.text.func(lambda text: is_button("status", text)))
