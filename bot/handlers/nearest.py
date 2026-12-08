@@ -6,10 +6,10 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
 from bot.config import NEAREST_RESULTS_LIMIT
-from bot.database import Station, get_all_stations, record_views
+from bot.database import Station, get_all_stations, get_user_favorite_ids, record_views
 from bot.geo import haversine_km, maps_route_link
 from bot.i18n import FUEL_LABELS, STATUS_LABELS, STATUS_NO_DATA, is_button, rank_emoji, step, t
-from bot.keyboards import fuel_type_keyboard, location_request_keyboard, main_menu, route_button
+from bot.keyboards import fuel_type_keyboard, location_request_keyboard, main_menu, station_actions_keyboard
 
 router = Router()
 
@@ -61,6 +61,7 @@ async def show_nearest(message: Message, state: FSMContext, lang: str) -> None:
     await state.clear()
 
     stations = [s for s in await get_all_stations() if s.fuel_type == fuel_type]
+    fav_ids = await get_user_favorite_ids(message.from_user.id)
     user_lat, user_lon = message.location.latitude, message.location.longitude
 
     def distance(s: Station) -> float:
@@ -84,7 +85,9 @@ async def show_nearest(message: Message, state: FSMContext, lang: str) -> None:
                 dist=round(distance(station), 1),
                 address=address,
             )
-            await message.answer(text, reply_markup=route_button(station.latitude, station.longitude, lang))
+            await message.answer(
+                text, reply_markup=station_actions_keyboard(station, lang, station.id in fav_ids)
+            )
         return
 
     if not stations:
@@ -108,4 +111,6 @@ async def show_nearest(message: Message, state: FSMContext, lang: str) -> None:
         dist=round(distance(nearest), 1),
         address=address,
     )
-    await message.answer(text, reply_markup=route_button(nearest.latitude, nearest.longitude, lang))
+    await message.answer(
+        text, reply_markup=station_actions_keyboard(nearest, lang, nearest.id in fav_ids)
+    )

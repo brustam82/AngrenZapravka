@@ -7,7 +7,7 @@ from aiogram.types import (
 
 from bot.config import FUEL_TYPES, STATUSES
 from bot.database import Station
-from bot.i18n import FUEL_LABELS, LANG_NAMES, STATUS_LABELS, btn, other_lang
+from bot.i18n import FUEL_LABELS, LANG_NAMES, QUEUE_LABELS, STATUS_LABELS, btn, other_lang
 
 
 def main_menu(lang: str) -> ReplyKeyboardMarkup:
@@ -28,6 +28,7 @@ def more_menu(lang: str) -> InlineKeyboardMarkup:
     dest_lang = other_lang(lang)
     return InlineKeyboardMarkup(
         inline_keyboard=[
+            [InlineKeyboardButton(text=btn("favorites", lang), callback_data="more:favorites")],
             [InlineKeyboardButton(text=btn("how", lang), callback_data="more:how")],
             [InlineKeyboardButton(text=btn("profile", lang), callback_data="more:profile")],
             [InlineKeyboardButton(text=LANG_NAMES[dest_lang], callback_data="more:lang")],
@@ -86,11 +87,78 @@ def fuel_type_keyboard(prefix: str, lang: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def route_button(lat: float, lng: float, lang: str) -> InlineKeyboardMarkup:
+def station_actions_keyboard(station: Station, lang: str, is_fav: bool) -> InlineKeyboardMarkup:
     from bot.geo import maps_route_link
 
+    fav_label = btn("fav_remove", lang) if is_fav else btn("fav_add", lang)
     return InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text=btn("route", lang), url=maps_route_link(lat, lng))]]
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text=fav_label, callback_data=f"fav_toggle:{station.id}"),
+                InlineKeyboardButton(
+                    text=btn("route", lang),
+                    url=maps_route_link(station.latitude, station.longitude),
+                ),
+            ],
+            [InlineKeyboardButton(text=btn("share", lang), callback_data=f"share:{station.id}")],
+        ]
+    )
+
+
+def favorites_toggle_keyboard(
+    stations: list[Station], fav_ids: set[int], lang: str
+) -> InlineKeyboardMarkup:
+    rows = []
+    for fuel_key in FUEL_TYPES:
+        group = [s for s in stations if s.fuel_type == fuel_key]
+        if not group:
+            continue
+        rows.append(
+            [InlineKeyboardButton(text=f"— {FUEL_LABELS[fuel_key][lang]} —", callback_data="noop")]
+        )
+        for station in group:
+            prefix = "⭐" if station.id in fav_ids else "☆"
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        text=f"{prefix} {station.name}",
+                        callback_data=f"fav_toggle_list:{station.id}",
+                    )
+                ]
+            )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def queue_size_keyboard(station_id: int, status_key: str, lang: str) -> InlineKeyboardMarkup:
+    rows = [
+        [
+            InlineKeyboardButton(
+                text=QUEUE_LABELS[key][lang],
+                callback_data=f"queue_pick:{station_id}:{status_key}:{key}",
+            )
+        ]
+        for key in ("no", "small", "big")
+    ]
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text=btn("skip", lang), callback_data=f"queue_pick:{station_id}:{status_key}:skip"
+            )
+        ]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def price_skip_keyboard(station_id: int, status_key: str, queue_size: str, lang: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=btn("skip", lang),
+                    callback_data=f"price_skip:{station_id}:{status_key}:{queue_size}",
+                )
+            ]
+        ]
     )
 
 

@@ -40,7 +40,33 @@ CREATE TABLE IF NOT EXISTS users (
     marks_count INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS favorites (
+    user_id INTEGER NOT NULL,
+    station_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (user_id, station_id)
+);
 """
+
+# Колонки, добавленные в stations после первого релиза. Добавляются через
+# ALTER TABLE ADD COLUMN при старте, если их ещё нет — это позволяет не
+# терять данные в уже развёрнутой (ephemeral на Render, но на всякий случай)
+# базе при обновлении кода.
+STATION_NEW_COLUMNS = {
+    "status_confirmed_at": "TEXT",
+    "status_confirmed_by": "INTEGER",
+    "queue_size": "TEXT",
+    "price": "REAL",
+}
+
+
+async def _migrate_stations_columns(db: aiosqlite.Connection) -> None:
+    cursor = await db.execute("PRAGMA table_info(stations)")
+    existing = {row[1] for row in await cursor.fetchall()}
+    for column, col_type in STATION_NEW_COLUMNS.items():
+        if column not in existing:
+            await db.execute(f"ALTER TABLE stations ADD COLUMN {column} {col_type}")
 
 
 @dataclass
@@ -56,6 +82,10 @@ class Station:
     status_updated_at: str | None
     status_updated_by: int | None
     views_since_update: int
+    status_confirmed_at: str | None
+    status_confirmed_by: int | None
+    queue_size: str | None
+    price: float | None
 
     def is_stale(self) -> bool:
         if not self.status_updated_at:
@@ -63,6 +93,9 @@ class Station:
         updated = datetime.datetime.fromisoformat(self.status_updated_at)
         age = datetime.datetime.utcnow() - updated
         return age > datetime.timedelta(minutes=STATUS_STALE_MINUTES)
+
+    def is_confirmed(self) -> bool:
+        return bool(self.status_confirmed_at) and not self.is_stale()
 
 
 def _row_to_station(row: aiosqlite.Row) -> Station:
@@ -78,12 +111,17 @@ def _row_to_station(row: aiosqlite.Row) -> Station:
         status_updated_at=row["status_updated_at"],
         status_updated_by=row["status_updated_by"],
         views_since_update=row["views_since_update"],
+        status_confirmed_at=row["status_confirmed_at"],
+        status_confirmed_by=row["status_confirmed_by"],
+        queue_size=row["queue_size"],
+        price=row["price"],
     )
 
 
 async def init_db() -> None:
     async with aiosqlite.connect(DB_PATH) as db:
         await db.executescript(SCHEMA)
+        await _migrate_stations_columns(db)
         await db.commit()
 
 
@@ -133,28 +171,63 @@ async def record_views(station_ids: list[int]) -> None:
         await db.commit()
 
 
-async def update_station_status(station_id: int, status: str, user_id: int) -> int:
+async def update_station_status(
+    station_id: int,
+    status: str,
+    user_id: int,
+    queue_size: str | None = None,
+    price: float | None = None,
+) -> tuple[int, bool]:
     """Обновляет статус заправки и счётчик отметок пользователя.
 
-    Возвращает значение views_since_update ДО сброса — сколько раз заправку
-    смотрели с момента предыдущей отметки (для сообщения "отдачи" автору).
+    Если тот же статус в течение часа подтверждает ДРУГОЙ пользователь, это
+    считается не новой отметкой, а "подтверждением" — status_updated_at (и
+    поэтому возраст отметки "обновлено N назад") не трогаем, только ставим
+    status_confirmed_at/by, чтобы показать бейдж доверия. Очередь/цену
+    обновляем в любом случае, если их передали.
+
+    Возвращает (views_since_update ДО сброса, is_confirmation) — число
+    просмотров нужно для сообщения "отдачи" автору предыдущей отметки.
     """
     now = datetime.datetime.utcnow().isoformat()
     async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
         cursor = await db.execute(
-            "SELECT views_since_update FROM stations WHERE id = ?", (station_id,)
+            "SELECT status, status_updated_at, status_updated_by, views_since_update "
+            "FROM stations WHERE id = ?",
+            (station_id,),
         )
         row = await cursor.fetchone()
-        previous_views = row[0] if row else 0
+        previous_views = row["views_since_update"] if row else 0
 
-        await db.execute(
-            """
-            UPDATE stations
-            SET status = ?, status_updated_at = ?, status_updated_by = ?, views_since_update = 0
-            WHERE id = ?
-            """,
-            (status, now, user_id, station_id),
-        )
+        is_confirmation = False
+        if row and row["status"] == status and row["status_updated_by"] is not None:
+            if row["status_updated_by"] != user_id and row["status_updated_at"]:
+                age = datetime.datetime.utcnow() - datetime.datetime.fromisoformat(
+                    row["status_updated_at"]
+                )
+                is_confirmation = age <= datetime.timedelta(hours=1)
+
+        if is_confirmation:
+            await db.execute(
+                """
+                UPDATE stations
+                SET status_confirmed_at = ?, status_confirmed_by = ?, queue_size = ?, price = ?
+                WHERE id = ?
+                """,
+                (now, user_id, queue_size, price, station_id),
+            )
+        else:
+            await db.execute(
+                """
+                UPDATE stations
+                SET status = ?, status_updated_at = ?, status_updated_by = ?,
+                    status_confirmed_at = NULL, status_confirmed_by = NULL,
+                    views_since_update = 0, queue_size = ?, price = ?
+                WHERE id = ?
+                """,
+                (status, now, user_id, queue_size, price, station_id),
+            )
         await db.execute(
             """
             INSERT INTO users (user_id, marks_count) VALUES (?, 1)
@@ -163,7 +236,7 @@ async def update_station_status(station_id: int, status: str, user_id: int) -> i
             (user_id,),
         )
         await db.commit()
-        return previous_views
+        return previous_views, is_confirmation
 
 
 async def add_station(
@@ -241,3 +314,48 @@ async def get_user_marks_count(user_id: int) -> int:
         )
         row = await cursor.fetchone()
         return row[0] if row else 0
+
+
+async def toggle_favorite(user_id: int, station_id: int) -> bool:
+    """Переключает избранное для пары (пользователь, заправка).
+
+    Возвращает True, если после вызова заправка в избранном, False — если
+    убрана.
+    """
+    async with aiosqlite.connect(DB_PATH) as db:
+        cursor = await db.execute(
+            "SELECT 1 FROM favorites WHERE user_id = ? AND station_id = ?",
+            (user_id, station_id),
+        )
+        exists = await cursor.fetchone()
+        if exists:
+            await db.execute(
+                "DELETE FROM favorites WHERE user_id = ? AND station_id = ?",
+                (user_id, station_id),
+            )
+            await db.commit()
+            return False
+        await db.execute(
+            "INSERT INTO favorites (user_id, station_id) VALUES (?, ?)",
+            (user_id, station_id),
+        )
+        await db.commit()
+        return True
+
+
+async def get_user_favorite_ids(user_id: int) -> set[int]:
+    async with aiosqlite.connect(DB_PATH) as db:
+        cursor = await db.execute(
+            "SELECT station_id FROM favorites WHERE user_id = ?", (user_id,)
+        )
+        rows = await cursor.fetchall()
+        return {row[0] for row in rows}
+
+
+async def get_favorite_user_ids(station_id: int) -> list[int]:
+    async with aiosqlite.connect(DB_PATH) as db:
+        cursor = await db.execute(
+            "SELECT user_id FROM favorites WHERE station_id = ?", (station_id,)
+        )
+        rows = await cursor.fetchall()
+        return [row[0] for row in rows]

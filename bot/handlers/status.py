@@ -9,7 +9,16 @@ from aiogram.types import Message
 from bot.config import FUEL_TYPES
 from bot.database import Station, get_all_stations, record_views
 from bot.geo import maps_route_link
-from bot.i18n import FUEL_LABELS, STATUS_LABELS, STATUS_NO_DATA, is_button, t
+from bot.i18n import (
+    BOT_USERNAME,
+    CONFIRMED_BADGE,
+    FUEL_LABELS,
+    QUEUE_LABELS,
+    STATUS_LABELS,
+    STATUS_NO_DATA,
+    is_button,
+    t,
+)
 from bot.keyboards import main_menu
 
 router = Router()
@@ -33,11 +42,14 @@ def _age_text(station: Station, lang: str) -> str:
     return t("updated_hours_ago", lang, n=hours)
 
 
-def format_station_line(station: Station, lang: str) -> str:
+def _status_label(station: Station, lang: str) -> str:
     if station.is_stale() or station.status == "unknown":
-        status_label = STATUS_NO_DATA[lang]
-    else:
-        status_label = STATUS_LABELS.get(station.status, {}).get(lang, STATUS_NO_DATA[lang])
+        return STATUS_NO_DATA[lang]
+    return STATUS_LABELS.get(station.status, {}).get(lang, STATUS_NO_DATA[lang])
+
+
+def format_station_line(station: Station, lang: str) -> str:
+    status_label = _status_label(station, lang)
 
     line = f"⛽ <b>{esc(station.name)}</b>"
     if station.address:
@@ -45,11 +57,45 @@ def format_station_line(station: Station, lang: str) -> str:
         line += f'\n   <a href="{link}">📍 {esc(station.address)}</a>'
 
     status_line = f"   {status_label}"
+    if station.is_confirmed():
+        status_line += f" {CONFIRMED_BADGE[lang]}"
     age = _age_text(station, lang)
     if age and not station.is_stale():
         status_line += f" · 🕒 {age}"
     line += f"\n{status_line}"
+
+    if station.queue_size and not station.is_stale():
+        line += t("queue_line", lang, queue=QUEUE_LABELS[station.queue_size][lang])
+    if station.price and not station.is_stale():
+        line += t("price_line", lang, price=f"{station.price:,.0f}".replace(",", " "))
+
     return line
+
+
+def build_share_text(station: Station, lang: str) -> str:
+    status_label = _status_label(station, lang)
+    queue = (
+        t("queue_line", lang, queue=QUEUE_LABELS[station.queue_size][lang])
+        if station.queue_size and not station.is_stale()
+        else ""
+    )
+    price = (
+        t("price_line", lang, price=f"{station.price:,.0f}".replace(",", " "))
+        if station.price and not station.is_stale()
+        else ""
+    )
+    age = _age_text(station, lang)
+    age_text = f" · 🕒 {age}" if age and not station.is_stale() else ""
+    return t(
+        "share_text",
+        lang,
+        name=esc(station.name),
+        status=status_label,
+        queue=queue,
+        price=price,
+        age=age_text,
+        bot_username=BOT_USERNAME,
+    )
 
 
 async def build_status_text(lang: str) -> tuple[str, list[int]]:

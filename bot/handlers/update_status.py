@@ -1,25 +1,42 @@
+import asyncio
 from html import escape as esc
 
-from aiogram import F, Router
+from aiogram import Bot, F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
 from bot.database import (
     get_all_stations,
+    get_favorite_user_ids,
+    get_or_create_user_language,
     get_station,
     get_user_marks_count,
     update_station_status,
 )
 from bot.geo import haversine_km
 from bot.i18n import STATUS_LABELS, get_title, is_button, step, t
-from bot.keyboards import location_request_keyboard, main_menu, stations_list_keyboard, status_choice_keyboard
+from bot.keyboards import (
+    location_request_keyboard,
+    main_menu,
+    price_skip_keyboard,
+    queue_size_keyboard,
+    stations_list_keyboard,
+    status_choice_keyboard,
+)
 
 router = Router()
+
+# Статусы, при которых считаем, что газа на заправке по сути нет — переход
+# из любого из них в "working"/"queue" означает "газ появился" и будит
+# уведомление подписавшимся на избранное (см. _maybe_notify_favorites).
+NO_GAS_STATUSES = {"no_data", "closed", "low_fuel"}
+GAS_AVAILABLE_STATUSES = {"working", "queue"}
 
 
 class UpdateStatusForm(StatesGroup):
     choosing = State()
+    waiting_price = State()
 
 
 @router.message(F.text.func(lambda text: is_button("update", text)))
@@ -99,8 +116,100 @@ async def set_status(callback: CallbackQuery, lang: str) -> None:
         await callback.answer(t("station_not_found", lang), show_alert=True)
         return
 
-    user_id = callback.from_user.id
-    previous_views = await update_station_status(station_id, status_key, user_id)
+    await callback.message.edit_text(
+        t("ask_queue_size", lang),
+        reply_markup=queue_size_keyboard(station_id, status_key, lang),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("queue_pick:"))
+async def pick_queue(callback: CallbackQuery, state: FSMContext, lang: str) -> None:
+    _, station_id_str, status_key, value = callback.data.split(":")
+    station_id = int(station_id_str)
+
+    await state.set_state(UpdateStatusForm.waiting_price)
+    await state.update_data(
+        station_id=station_id,
+        status_key=status_key,
+        queue_size=None if value == "skip" else value,
+    )
+    await callback.message.edit_text(
+        t("ask_price", lang),
+        reply_markup=price_skip_keyboard(station_id, status_key, value, lang),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("price_skip:"))
+async def skip_price(callback: CallbackQuery, state: FSMContext, lang: str, bot: Bot) -> None:
+    _, station_id_str, status_key, queue_value = callback.data.split(":")
+    station_id = int(station_id_str)
+    queue_size = None if queue_value == "skip" else queue_value
+
+    await state.clear()
+    await _finalize_status_update(
+        callback.message.edit_text,
+        bot,
+        lang,
+        station_id=station_id,
+        status_key=status_key,
+        queue_size=queue_size,
+        price=None,
+        user_id=callback.from_user.id,
+    )
+    await callback.answer()
+
+
+@router.message(UpdateStatusForm.waiting_price, F.text)
+async def enter_price(message: Message, state: FSMContext, lang: str, bot: Bot) -> None:
+    raw = message.text.strip().replace(" ", "").replace(",", ".")
+    digits = "".join(ch for ch in raw if ch.isdigit() or ch == ".")
+    try:
+        price = float(digits)
+        if price <= 0:
+            raise ValueError("non-positive price")
+    except ValueError:
+        await message.answer(t("price_invalid", lang))
+        return
+
+    data = await state.get_data()
+    await state.clear()
+    await _finalize_status_update(
+        message.answer,
+        bot,
+        lang,
+        station_id=data["station_id"],
+        status_key=data["status_key"],
+        queue_size=data["queue_size"],
+        price=price,
+        user_id=message.from_user.id,
+    )
+
+
+async def _finalize_status_update(
+    answer,
+    bot: Bot,
+    lang: str,
+    *,
+    station_id: int,
+    status_key: str,
+    queue_size: str | None,
+    price: float | None,
+    user_id: int,
+) -> None:
+    station = await get_station(station_id)
+    if not station:
+        await answer(t("station_not_found", lang))
+        return
+
+    old_effective_status = (
+        "no_data" if (station.is_stale() or station.status == "unknown") else station.status
+    )
+
+    previous_views, _is_confirmation = await update_station_status(
+        station_id, status_key, user_id, queue_size=queue_size, price=price
+    )
     marks_count = await get_user_marks_count(user_id)
 
     status_label = STATUS_LABELS[status_key][lang]
@@ -113,5 +222,34 @@ async def set_status(callback: CallbackQuery, lang: str) -> None:
     if title:
         text += t("title_line", lang, title=title, count=marks_count)
 
-    await callback.message.edit_text(text)
-    await callback.answer()
+    await answer(text)
+
+    if old_effective_status in NO_GAS_STATUSES and status_key in GAS_AVAILABLE_STATUSES:
+        asyncio.create_task(
+            _notify_favorites(bot, station_id, station.name, status_key, reporter_id=user_id)
+        )
+
+
+async def _notify_favorites(
+    bot: Bot, station_id: int, station_name: str, status_key: str, reporter_id: int
+) -> None:
+    """Фоновая рассылка подписчикам избранного — запускается через
+    asyncio.create_task, чтобы не задерживать ответ бота водителю, который
+    только что отметил статус."""
+    user_ids = await get_favorite_user_ids(station_id)
+    for uid in user_ids:
+        if uid == reporter_id:
+            continue
+        try:
+            user_lang = await get_or_create_user_language(uid)
+            await bot.send_message(
+                uid,
+                t(
+                    "favorite_notification",
+                    user_lang,
+                    name=esc(station_name),
+                    status=STATUS_LABELS[status_key][user_lang],
+                ),
+            )
+        except Exception:
+            continue

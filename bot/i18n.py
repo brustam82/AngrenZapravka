@@ -29,7 +29,12 @@ BUTTONS = {
     "cancel": {"uz": "⬅️ Bekor qilish", "ru": "⬅️ Отмена"},
     "choose_from_list": {"uz": "📋 Ro'yxatdan tanlash", "ru": "📋 Выбрать из списка"},
     "send_location": {"uz": "📍 Joylashuvni yuborish", "ru": "📍 Отправить геолокацию"},
-    "route": {"uz": "🧭 Yandex Navigatorda ochish", "ru": "🧭 Открыть в Яндекс Навигаторе"},
+    "route": {"uz": "🧭 Yo'nalish (Yandex)", "ru": "🧭 Маршрут (Яндекс)"},
+    "fav_add": {"uz": "☆ Sevimlilarga", "ru": "☆ В избранное"},
+    "fav_remove": {"uz": "⭐ Sevimlida", "ru": "⭐ В избранном"},
+    "share": {"uz": "📤 Ulashish", "ru": "📤 Поделиться"},
+    "favorites": {"uz": "⭐ Sevimlilar", "ru": "⭐ Избранное"},
+    "skip": {"uz": "➡️ O'tkazib yuborish", "ru": "➡️ Пропустить"},
     "edit_name": {"uz": "✏️ Nomi", "ru": "✏️ Название"},
     "edit_address": {"uz": "📍 Manzili", "ru": "📍 Адрес"},
     "edit_fuel": {"uz": "⛽ Yoqilg'i turi", "ru": "⛽ Тип топлива"},
@@ -69,6 +74,16 @@ STATUS_LABELS = {
 }
 
 STATUS_NO_DATA = {"uz": "⚪ Ma'lumot yo'q", "ru": "⚪ Нет свежих данных"}
+
+QUEUE_LABELS = {
+    "no": {"uz": "🟢 Navbat yo'q", "ru": "🟢 Очереди нет"},
+    "small": {"uz": "🟡 Navbat kichik", "ru": "🟡 Очередь маленькая"},
+    "big": {"uz": "🔴 Navbat katta", "ru": "🔴 Очередь большая"},
+}
+
+CONFIRMED_BADGE = {"uz": "✅ tasdiqlangan", "ru": "✅ подтверждено"}
+
+BOT_USERNAME = "angrenzapravka_bot"
 
 RANK_EMOJI = {1: "🥇", 2: "🥈", 3: "🥉"}
 
@@ -382,6 +397,64 @@ TEXTS = {
     "admin_delete_done": {
         "uz": "🗑 O'chirildi: <b>{name}</b>.",
         "ru": "🗑 Удалено: <b>{name}</b>.",
+    },
+    "ask_queue_size": {
+        "uz": "🚦 Navbat bormi? (ixtiyoriy)",
+        "ru": "🚦 Какая очередь? (необязательно)",
+    },
+    "ask_price": {
+        "uz": "💵 Narxini yoz (so'm/litr), yoki o'tkazib yubor:",
+        "ru": "💵 Пришли цену (сум/литр) текстом, или пропусти:",
+    },
+    "price_invalid": {
+        "uz": "😕 Narxni raqam ko'rinishida yoz (masalan: 12000), yoki o'tkazib yubor.",
+        "ru": "😕 Пришли цену числом (например: 12000), или пропусти.",
+    },
+    "price_line": {
+        "uz": "\n   💵 {price} so'm/litr",
+        "ru": "\n   💵 {price} сум/л",
+    },
+    "queue_line": {
+        "uz": "\n   {queue}",
+        "ru": "\n   {queue}",
+    },
+    "favorite_added": {
+        "uz": "⭐ Sevimlilarga qo'shildi",
+        "ru": "⭐ Добавлено в избранное",
+    },
+    "favorite_removed": {
+        "uz": "☆ Sevimlilardan olib tashlandi",
+        "ru": "☆ Убрано из избранного",
+    },
+    "favorites_toggle_title": {
+        "uz": "⭐ Sevimlilarni belgilash uchun bos (⭐ — sevimlida, ☆ — yo'q):",
+        "ru": "⭐ Нажми, чтобы добавить/убрать из избранного (⭐ — в избранном, ☆ — нет):",
+    },
+    "favorites_list_header": {
+        "uz": "⭐ <b>Sevimli zapravkalaring:</b>",
+        "ru": "⭐ <b>Твои избранные заправки:</b>",
+    },
+    "favorites_empty": {
+        "uz": "Hali sevimli zapravka tanlanmagan. Yuqoridagi ro'yxatdan ⭐ bos.",
+        "ru": "Избранных заправок пока нет. Нажми ⭐ в списке выше, чтобы добавить.",
+    },
+    "share_ready": {
+        "uz": "📤 Tayyor! Bu xabarni istalgan chatga forward qil.",
+        "ru": "📤 Готово! Перешли это сообщение в любой чат.",
+    },
+    "share_text": {
+        "uz": "⛽ <b>{name}</b>\n{status}{queue}{price}{age}\n\n🤖 @{bot_username}",
+        "ru": "⛽ <b>{name}</b>\n{status}{queue}{price}{age}\n\n🤖 @{bot_username}",
+    },
+    "favorite_notification": {
+        "uz": (
+            "🔔 Sevimli zapravkangda gaz paydo bo'ldi!\n\n"
+            "⛽ <b>{name}</b> — {status}"
+        ),
+        "ru": (
+            "🔔 На избранной заправке снова есть газ!\n\n"
+            "⛽ <b>{name}</b> — {status}"
+        ),
     },
 }
 
