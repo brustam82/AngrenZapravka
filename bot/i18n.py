@@ -58,7 +58,7 @@ def other_lang(lang: str) -> str:
 FUEL_LABELS = {
     "metan": {"uz": "🔵 METAN", "ru": "🔵 МЕТАН"},
     "propan": {"uz": "🟠 PROPAN", "ru": "🟠 ПРОПАН"},
-    "ai92": {"uz": "⛽ AI-92", "ru": "⛽ АИ-92"},
+    "ai92": {"uz": "⛽ Benzin", "ru": "⛽ Бензин"},
 }
 
 STATUS_LABELS = {
@@ -110,14 +110,14 @@ def step(n: int, total: int, lang: str) -> str:
 TEXTS = {
     "welcome": {
         "uz": (
-            "👋 Salom! Angrenda metan, propan va AI-92 qayerda ishlayotganini "
+            "👋 Salom! Angrenda metan, propan va benzin qayerda ishlayotganini "
             "shu yerdan bilib olasan.\n\n"
             "O'zing turgan joydagi zapravka holatini ham 2 ta bosishda "
             "yangilaysan."
         ),
         "ru": (
             "👋 Привет! Здесь ты узнаешь, где в Ангрене сейчас работает "
-            "метан, пропан и АИ-92.\n\n"
+            "метан, пропан и бензин.\n\n"
             "А статус заправки, где стоишь сам — обновишь за 2 клика."
         ),
     },
