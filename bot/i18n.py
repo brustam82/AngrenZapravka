@@ -242,13 +242,25 @@ TEXTS = {
     "add_ask_location": {
         "uz": (
             "{step} Topildi: {fuel}\n\n"
-            "📎 orqali joylashuvni yubor (Location). Manzilni matn bilan "
-            "yozib bo'lmaydi — aniq koordinata kerak."
+            "Joylashuvni yubor: 📎 orqali Location, Yandex/Google Maps "
+            "havolasi yoki shunchaki \"kenglik, uzunlik\" (masalan: 41.0123, 70.0456)."
         ),
         "ru": (
             "{step} Топливо: {fuel}\n\n"
-            "📎 Пришли геолокацию (Location). Адрес текстом не подходит — "
-            "нужны точные координаты."
+            "Пришли местоположение: 📎 геолокацию, ссылку на Яндекс/Google "
+            "Карты или просто «широта, долгота» (например: 41.0123, 70.0456)."
+        ),
+    },
+    "add_location_parse_failed": {
+        "uz": (
+            "😕 Joylashuvni aniqlab bo'lmadi. 📎 orqali geolokatsiya yubor, "
+            "yoki Yandex/Google Maps havolasini, yoki \"kenglik, uzunlik\" "
+            "formatida yoz."
+        ),
+        "ru": (
+            "😕 Не получилось распознать местоположение. Пришли геолокацию "
+            "через 📎, или ссылку на Яндекс/Google Карты, или в формате "
+            "«широта, долгота»."
         ),
     },
     "add_need_location": {
@@ -316,8 +328,26 @@ TEXTS = {
         "ru": "Пришли новый адрес:",
     },
     "admin_ask_location": {
-        "uz": "📎 orqali yangi joylashuvni yubor:",
-        "ru": "📎 Пришли новую геолокацию:",
+        "uz": (
+            "Yangi joylashuvni yubor: 📎 orqali Location, Yandex/Google "
+            "Maps havolasi yoki \"kenglik, uzunlik\" (masalan: 41.0123, 70.0456)."
+        ),
+        "ru": (
+            "Пришли новое местоположение: 📎 геолокацию, ссылку на "
+            "Яндекс/Google Карты или «широта, долгота» (например: 41.0123, 70.0456)."
+        ),
+    },
+    "admin_location_parse_failed": {
+        "uz": (
+            "😕 Joylashuvni aniqlab bo'lmadi. 📎 orqali geolokatsiya yubor, "
+            "yoki Yandex/Google Maps havolasini, yoki \"kenglik, uzunlik\" "
+            "formatida yoz."
+        ),
+        "ru": (
+            "😕 Не получилось распознать местоположение. Пришли геолокацию "
+            "через 📎, или ссылку на Яндекс/Google Карты, или в формате "
+            "«широта, долгота»."
+        ),
     },
     "admin_field_updated": {
         "uz": "✅ Yangilandi.\n⛽ <b>{name}</b>",

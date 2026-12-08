@@ -6,6 +6,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
 from bot.database import add_station
+from bot.geo import parse_location_input
 from bot.i18n import FUEL_LABELS, is_button, step, t
 from bot.keyboards import fuel_type_keyboard, location_request_keyboard, main_menu
 
@@ -59,19 +60,33 @@ async def cancel_add(message: Message, state: FSMContext, lang: str) -> None:
     await message.answer(t("cancelled", lang), reply_markup=main_menu(lang))
 
 
-@router.message(AddStationForm.waiting_location, F.location)
-async def got_location(message: Message, state: FSMContext, lang: str) -> None:
+async def _save_new_station(message: Message, state: FSMContext, lang: str, lat: float, lng: float) -> None:
     data = await state.get_data()
     name = data["name"]
     fuel_type = data["fuel_type"]
-    await add_station(
-        name, fuel_type, None, message.location.latitude, message.location.longitude
-    )
+    await add_station(name, fuel_type, None, lat, lng)
     await state.clear()
     await message.answer(
         t("add_done", lang, name=esc(name), fuel=FUEL_LABELS[fuel_type][lang]),
         reply_markup=main_menu(lang),
     )
+
+
+@router.message(AddStationForm.waiting_location, F.location)
+async def got_location(message: Message, state: FSMContext, lang: str) -> None:
+    await _save_new_station(
+        message, state, lang, message.location.latitude, message.location.longitude
+    )
+
+
+@router.message(AddStationForm.waiting_location, F.text)
+async def got_location_text(message: Message, state: FSMContext, lang: str) -> None:
+    coords = parse_location_input(message.text or "")
+    if not coords:
+        await message.answer(t("add_location_parse_failed", lang))
+        return
+    lat, lng = coords
+    await _save_new_station(message, state, lang, lat, lng)
 
 
 @router.message(AddStationForm.waiting_location)

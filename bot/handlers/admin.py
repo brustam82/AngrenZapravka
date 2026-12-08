@@ -14,6 +14,7 @@ from bot.database import (
     update_station_field,
     update_station_location,
 )
+from bot.geo import parse_location_input
 from bot.i18n import FUEL_LABELS, t
 from bot.keyboards import (
     admin_delete_confirm_keyboard,
@@ -150,22 +151,41 @@ async def got_new_text(message: Message, state: FSMContext, lang: str) -> None:
     )
 
 
+async def _save_new_location(message: Message, state: FSMContext, lang: str, lat: float, lng: float) -> None:
+    data = await state.get_data()
+    station_id = data["station_id"]
+    await update_station_location(station_id, lat, lng)
+    await state.clear()
+    station = await get_station(station_id)
+    await message.answer(
+        t("admin_field_updated", lang, name=esc(station.name)), reply_markup=main_menu(lang)
+    )
+
+
 @router.message(AdminEditForm.waiting_location, F.location)
 async def got_new_location(message: Message, state: FSMContext, lang: str) -> None:
     if not is_admin(message.from_user.id):
         await state.clear()
         return
 
-    data = await state.get_data()
-    station_id = data["station_id"]
-    await update_station_location(
-        station_id, message.location.latitude, message.location.longitude
+    await _save_new_location(
+        message, state, lang, message.location.latitude, message.location.longitude
     )
-    await state.clear()
-    station = await get_station(station_id)
-    await message.answer(
-        t("admin_field_updated", lang, name=esc(station.name)), reply_markup=main_menu(lang)
-    )
+
+
+@router.message(AdminEditForm.waiting_location, F.text)
+async def got_new_location_text(message: Message, state: FSMContext, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await state.clear()
+        return
+
+    coords = parse_location_input(message.text or "")
+    if not coords:
+        await message.answer(t("admin_location_parse_failed", lang))
+        return
+
+    lat, lng = coords
+    await _save_new_location(message, state, lang, lat, lng)
 
 
 @router.callback_query(F.data.startswith("admin_set_fuel:"))
