@@ -42,6 +42,12 @@ def _age_text(station: Station, lang: str) -> str:
     return t("updated_hours_ago", lang, n=hours)
 
 
+def _format_price(price: float) -> str:
+    # Minglik ajratuvchisi — nuqta ("10.700"), probel emas: mahalliy
+    # foydalanuvchilar uchun odatiy va tanish ko'rinish.
+    return f"{price:,.0f}".replace(",", ".")
+
+
 def _status_label(station: Station, lang: str) -> str:
     if station.is_stale() or station.status == "unknown":
         return STATUS_NO_DATA[lang]
@@ -67,7 +73,7 @@ def format_station_line(station: Station, lang: str) -> str:
     if station.queue_size and not station.is_stale():
         line += t("queue_line", lang, queue=QUEUE_LABELS[station.queue_size][lang])
     if station.price and not station.is_stale():
-        line += t("price_line", lang, price=f"{station.price:,.0f}".replace(",", " "))
+        line += t("price_line", lang, price=_format_price(station.price))
 
     return line
 
@@ -80,7 +86,7 @@ def build_share_text(station: Station, lang: str) -> str:
         else ""
     )
     price = (
-        t("price_line", lang, price=f"{station.price:,.0f}".replace(",", " "))
+        t("price_line", lang, price=_format_price(station.price))
         if station.price and not station.is_stale()
         else ""
     )

@@ -104,7 +104,9 @@ def other_lang(lang: str) -> str:
 FUEL_LABELS = {
     "metan": {"uz": "⛽ Metan", "ru": "⛽ Метан"},
     "propan": {"uz": "⛽ Propan", "ru": "⛽ Пропан"},
-    "ai92": {"uz": "⛽ Benzin", "ru": "⛽ Бензин"},
+    # Aniq marka ko'rsatiladi (umumiy "Benzin" emas) — foydalanuvchi aynan
+    # qaysi benzin turi borligini bilishi kerak.
+    "ai92": {"uz": "⛽ AI-92", "ru": "⛽ АИ-92"},
 }
 
 # Единственная цветовая система в боте — "светофор" статуса заправки. Именно

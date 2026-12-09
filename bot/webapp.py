@@ -99,7 +99,7 @@ QUEUE_PLAIN_LABELS = {
 FUEL_PLAIN_LABELS = {
     "metan": {"uz": "Metan", "ru": "Метан"},
     "propan": {"uz": "Propan", "ru": "Пропан"},
-    "ai92": {"uz": "Benzin", "ru": "Бензин"},
+    "ai92": {"uz": "AI-92", "ru": "АИ-92"},
 }
 
 LANG_PLAIN_NAMES = {"uz": "O'zbekcha", "ru": "Русский"}
