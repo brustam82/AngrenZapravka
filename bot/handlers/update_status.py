@@ -12,6 +12,8 @@ from bot.database import (
     get_or_create_user_language,
     get_station,
     get_user_marks_count,
+    has_seen_queue_tip,
+    mark_seen_queue_tip,
     update_station_status,
 )
 from bot.geo import haversine_km
@@ -21,6 +23,7 @@ from bot.keyboards import (
     main_menu,
     price_skip_keyboard,
     queue_size_keyboard,
+    share_suggest_keyboard,
     stations_list_keyboard,
     status_choice_keyboard,
 )
@@ -127,8 +130,12 @@ async def set_status(callback: CallbackQuery, lang: str) -> None:
         await callback.answer(t("station_not_found", lang), show_alert=True)
         return
 
+    text = t("ask_queue_size", lang)
+    if not await has_seen_queue_tip(callback.from_user.id):
+        text = t("queue_price_tip", lang) + text
+        await mark_seen_queue_tip(callback.from_user.id)
     await callback.message.edit_text(
-        t("ask_queue_size", lang),
+        text,
         reply_markup=queue_size_keyboard(station_id, status_key, lang),
     )
     await callback.answer()
@@ -233,7 +240,8 @@ async def _finalize_status_update(
     if title:
         text += t("title_line", lang, title=title, count=marks_count)
 
-    await answer(text)
+    text += f"\n\n{t('share_suggest', lang)}"
+    await answer(text, reply_markup=share_suggest_keyboard(station_id, lang))
 
     if old_effective_status in NO_GAS_STATUSES and status_key in GAS_AVAILABLE_STATUSES:
         asyncio.create_task(

@@ -34,7 +34,7 @@ BUTTONS = {
     "cancel": {"uz": "⬅️ Bekor qilish", "ru": "⬅️ Отмена"},
     "choose_from_list": {"uz": "📋 Ro'yxatdan tanlash", "ru": "📋 Выбрать из списка"},
     "send_location": {"uz": "📍 Joylashuvni yuborish", "ru": "📍 Отправить геолокацию"},
-    "route": {"uz": "🧭 Yo'nalish (Yandex)", "ru": "🧭 Маршрут (Яндекс)"},
+    "route": {"uz": "🧭 Yo'l ko'rsatish", "ru": "🧭 Проложить маршрут"},
     "fav_add": {"uz": "☆ Sevimlilarga", "ru": "☆ В избранное"},
     "fav_remove": {"uz": "⭐ Sevimlida", "ru": "⭐ В избранном"},
     "share": {"uz": "📤 Ulashish", "ru": "📤 Поделиться"},
@@ -133,15 +133,14 @@ def step(n: int, total: int, lang: str) -> str:
 TEXTS = {
     "welcome": {
         "uz": (
-            "👋 Assalomu alaykum! Angrenda metan, propan va benzin qayerda "
-            "ishlayotganini shu yerdan bilib olasiz.\n\n"
-            "O'zingiz turgan joyingizdagi zapravka holatini ham 2 ta "
-            "bosishda yangilaysiz."
+            "👋 Assalomu alaykum! 1 soniyada bilib oling: Angrenda qayerda "
+            "metan, propan yoki benzin bor.\n\n"
+            "Siz ham 2 bosishda boshqalarga yordam bera olasiz."
         ),
         "ru": (
-            "👋 Здравствуйте! Здесь Вы узнаете, где в Ангрене сейчас "
-            "работает метан, пропан и бензин.\n\n"
-            "А статус заправки, где находитесь Вы, — обновите за 2 клика."
+            "👋 Здравствуйте! За секунду узнаете, где в Ангрене есть метан, "
+            "пропан или бензин.\n\n"
+            "А сами сможете помочь другим за 2 клика."
         ),
     },
     "lang_changed": {
@@ -159,6 +158,9 @@ TEXTS = {
             "belgilang, tekshirmasdan darhol yangilanadi.\n"
             "➕ Qo'shish — kerakli zapravka ro'yxatda yo'qmi? O'zingiz "
             "qo'shing.\n\n"
+            "Agar bir xil holatni ikki haydovchi tasdiqlasa, karta ✅ "
+            "belgisi bilan ko'rinadi — bu holatga ishonish mumkinligini "
+            "bildiradi.\n\n"
             "Holat 3 soatdan keyin eskiradi va «ma'lumot yo'q» bo'lib "
             "ko'rinadi."
         ),
@@ -170,6 +172,9 @@ TEXTS = {
             "✅ Отметить статус — Вы на заправке? Отметьте статус, он "
             "обновится сразу, без проверки.\n"
             "➕ Добавить — нужной заправки нет в списке? Добавьте её сами.\n\n"
+            "Если один и тот же статус подтвердили двое разных водителей, "
+            "на карточке появится отметка ✅ — значит, статусу можно "
+            "доверять.\n\n"
             "Статус устаревает через 3 часа и помечается как «нет данных»."
         ),
     },
@@ -429,6 +434,14 @@ TEXTS = {
         "uz": "\n   {queue}",
         "ru": "\n   {queue}",
     },
+    "queue_price_tip": {
+        "uz": "💡 Navbat va narxni ko'rsatish ixtiyoriy, lekin boshqalarga juda foydali.\n\n",
+        "ru": "💡 Очередь и цена — необязательно, но очень помогает другим.\n\n",
+    },
+    "share_suggest": {
+        "uz": "Bu ma'lumot boshqalarga ham kerak bo'lishi mumkin — ulashasizmi?",
+        "ru": "Эта информация пригодится другим — поделитесь?",
+    },
     "favorite_added": {
         "uz": "⭐ Sevimlilarga qo'shildi",
         "ru": "⭐ Добавлено в избранное",
@@ -454,8 +467,12 @@ TEXTS = {
         "ru": "📤 Готово! Перешлите это сообщение в любой чат.",
     },
     "share_text": {
-        "uz": "⛽ <b>{name}</b>\n{status}{queue}{price}{age}\n\n🤖 @{bot_username}",
-        "ru": "⛽ <b>{name}</b>\n{status}{queue}{price}{age}\n\n🤖 @{bot_username}",
+        "uz": "⛽ {fuel} — <b>{name}</b>\n{status}{queue}{price}{age}\n\n{cta}\n🤖 @{bot_username}",
+        "ru": "⛽ {fuel} — <b>{name}</b>\n{status}{queue}{price}{age}\n\n{cta}\n🤖 @{bot_username}",
+    },
+    "share_cta": {
+        "uz": "Angrendagi barcha zapravkalarni shu yerdan bilib oling 👇",
+        "ru": "Все заправки Ангрена — здесь 👇",
     },
     "map_menu_text": {
         "uz": (
@@ -469,11 +486,13 @@ TEXTS = {
     },
     "favorite_notification": {
         "uz": (
-            "🔔 Sevimli zapravkangizda gaz paydo bo'ldi!\n\n"
+            "🔔 Yaxshi xabar! Sevimli zapravkangizda gaz bor — hoziroq "
+            "yo'lga chiqing!\n\n"
             "⛽ <b>{name}</b> — {status}"
         ),
         "ru": (
-            "🔔 На избранной заправке снова есть газ!\n\n"
+            "🔔 Хорошая новость! На избранной заправке снова есть газ — "
+            "успейте, пока есть!\n\n"
             "⛽ <b>{name}</b> — {status}"
         ),
     },

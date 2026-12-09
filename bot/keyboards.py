@@ -180,6 +180,14 @@ def price_skip_keyboard(station_id: int, status_key: str, queue_size: str, lang:
     )
 
 
+def share_suggest_keyboard(station_id: int, lang: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text=btn("share", lang), callback_data=f"share:{station_id}")]
+        ]
+    )
+
+
 def admin_stations_keyboard(stations: list[Station], lang: str, prefix: str) -> InlineKeyboardMarkup:
     rows = []
     for fuel_key in FUEL_TYPES:

@@ -89,11 +89,13 @@ def build_share_text(station: Station, lang: str) -> str:
     return t(
         "share_text",
         lang,
+        fuel=FUEL_LABELS[station.fuel_type][lang],
         name=esc(station.name),
         status=status_label,
         queue=queue,
         price=price,
         age=age_text,
+        cta=t("share_cta", lang),
         bot_username=BOT_USERNAME,
     )
 

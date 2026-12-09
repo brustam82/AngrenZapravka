@@ -69,6 +69,19 @@ async def _migrate_stations_columns(db: aiosqlite.Connection) -> None:
             await db.execute(f"ALTER TABLE stations ADD COLUMN {column} {col_type}")
 
 
+USER_NEW_COLUMNS = {
+    "seen_queue_tip": "INTEGER NOT NULL DEFAULT 0",
+}
+
+
+async def _migrate_users_columns(db: aiosqlite.Connection) -> None:
+    cursor = await db.execute("PRAGMA table_info(users)")
+    existing = {row[1] for row in await cursor.fetchall()}
+    for column, col_type in USER_NEW_COLUMNS.items():
+        if column not in existing:
+            await db.execute(f"ALTER TABLE users ADD COLUMN {column} {col_type}")
+
+
 @dataclass
 class Station:
     id: int
@@ -122,6 +135,7 @@ async def init_db() -> None:
     async with aiosqlite.connect(DB_PATH) as db:
         await db.executescript(SCHEMA)
         await _migrate_stations_columns(db)
+        await _migrate_users_columns(db)
         await db.commit()
 
 
@@ -359,3 +373,24 @@ async def get_favorite_user_ids(station_id: int) -> list[int]:
         )
         rows = await cursor.fetchall()
         return [row[0] for row in rows]
+
+
+async def has_seen_queue_tip(user_id: int) -> bool:
+    async with aiosqlite.connect(DB_PATH) as db:
+        cursor = await db.execute(
+            "SELECT seen_queue_tip FROM users WHERE user_id = ?", (user_id,)
+        )
+        row = await cursor.fetchone()
+        return bool(row[0]) if row else False
+
+
+async def mark_seen_queue_tip(user_id: int) -> None:
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            """
+            INSERT INTO users (user_id, seen_queue_tip) VALUES (?, 1)
+            ON CONFLICT(user_id) DO UPDATE SET seen_queue_tip = 1
+            """,
+            (user_id,),
+        )
+        await db.commit()
