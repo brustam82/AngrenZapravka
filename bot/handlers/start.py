@@ -3,6 +3,7 @@ from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
+from bot.config import FESTIVE_MODE
 from bot.database import get_user_marks_count, set_user_language
 from bot.i18n import get_title, is_button, next_title_threshold, other_lang, t
 from bot.keyboards import main_menu, map_open_keyboard, more_menu
@@ -10,16 +11,20 @@ from bot.keyboards import main_menu, map_open_keyboard, more_menu
 router = Router()
 
 
+def welcome_text(lang: str) -> str:
+    return t("welcome_festive", lang) if FESTIVE_MODE else t("welcome", lang)
+
+
 @router.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext, lang: str) -> None:
     await state.clear()
-    await message.answer(t("welcome", lang), reply_markup=main_menu(lang))
+    await message.answer(welcome_text(lang), reply_markup=main_menu(lang))
 
 
 @router.message(Command("menu"))
 async def cmd_menu(message: Message, state: FSMContext, lang: str) -> None:
     await state.clear()
-    await message.answer(t("welcome", lang), reply_markup=main_menu(lang))
+    await message.answer(welcome_text(lang), reply_markup=main_menu(lang))
 
 
 @router.message(Command("help"))
@@ -80,5 +85,5 @@ async def more_lang(callback: CallbackQuery, lang: str) -> None:
     new_lang = other_lang(lang)
     await set_user_language(callback.from_user.id, new_lang)
     await callback.message.edit_text(t("lang_changed", new_lang))
-    await callback.message.answer(t("welcome", new_lang), reply_markup=main_menu(new_lang))
+    await callback.message.answer(welcome_text(new_lang), reply_markup=main_menu(new_lang))
     await callback.answer()

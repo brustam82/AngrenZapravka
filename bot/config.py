@@ -25,6 +25,11 @@ STATUSES = ("working", "closed", "queue", "low_fuel")
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "https://angrenzapravka.onrender.com")
 MAP_URL = f"{PUBLIC_BASE_URL}/map"
 
+# Новогодний визуальный слой (приветствие бота + снег/градиент в Mini App) —
+# один переключатель, чтобы после праздников вернуть обычный вид без правок
+# кода: поменять переменную окружения на Render и сохранить (авто-редеплой).
+FESTIVE_MODE = os.getenv("FESTIVE_MODE", "false").lower() == "true"
+
 # Telegram user_id администраторов, которым доступны /edit и /delete для
 # исправления неточностей в списке заправок (через запятую в ADMIN_IDS).
 ADMIN_IDS = {

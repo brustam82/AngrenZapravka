@@ -4,13 +4,21 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Angren Zapravka — Xarita / Карта</title>
+<link rel="icon" type="image/svg+xml" href="/static/logo.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <link rel="stylesheet" href="/static/style.css" />
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
+  <canvas id="snow"></canvas>
+
   <div id="topbar">
-    <span id="title"></span>
+    <div>
+      <span id="title"></span>
+      <span id="station-count"></span>
+    </div>
     <button id="lang-toggle" class="lang-btn"></button>
   </div>
 
@@ -20,7 +28,11 @@
 
   <div id="legend"></div>
 
-  <div id="loading">...</div>
+  <div id="loading">
+    <div class="skeleton-row"></div>
+    <div class="skeleton-row"></div>
+    <div class="skeleton-row"></div>
+  </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="/static/map.js"></script>

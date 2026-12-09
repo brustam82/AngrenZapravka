@@ -56,7 +56,7 @@ def format_station_line(station: Station, lang: str) -> str:
         link = maps_route_link(station.latitude, station.longitude)
         line += f'\n   <a href="{link}">📍 {esc(station.address)}</a>'
 
-    status_line = f"   {status_label}"
+    status_line = f"   <b>{status_label}</b>"
     if station.is_confirmed():
         status_line += f" {CONFIRMED_BADGE[lang]}"
     age = _age_text(station, lang)
@@ -112,7 +112,7 @@ async def build_status_text(lang: str) -> tuple[str, list[int]]:
         if not group:
             continue
         shown_ids.extend(s.id for s in group)
-        header = f"<b>{FUEL_LABELS[fuel_key][lang]}</b>"
+        header = f"▎<b>{FUEL_LABELS[fuel_key][lang]}</b>"
         station_block = f"\n{STATION_DIVIDER}\n".join(
             format_station_line(s, lang) for s in group
         )

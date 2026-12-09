@@ -17,7 +17,7 @@ import pathlib
 
 from aiohttp import web
 
-from bot.config import STATUS_STALE_MINUTES
+from bot.config import FESTIVE_MODE, STATUS_STALE_MINUTES
 from bot.database import get_all_stations
 from bot.i18n import (
     CONFIRMED_BADGE,
@@ -91,6 +91,7 @@ async def api_i18n(request: web.Request) -> web.Response:
             "updated_hours_ago": TEXTS["updated_hours_ago"],
             "map_ui": MAP_UI_TEXTS,
             "stale_minutes": STATUS_STALE_MINUTES,
+            "festive": FESTIVE_MODE,
         }
     )
 

@@ -90,7 +90,7 @@ QUEUE_LABELS = {
     "big": {"uz": "🔴 Navbat katta", "ru": "🔴 Очередь большая"},
 }
 
-CONFIRMED_BADGE = {"uz": "✅ tasdiqlangan", "ru": "✅ подтверждено"}
+CONFIRMED_BADGE = {"uz": "<code>✅ tasdiqlangan</code>", "ru": "<code>✅ подтверждено</code>"}
 
 BOT_USERNAME = "angrenzapravka_bot"
 
@@ -140,6 +140,20 @@ TEXTS = {
         ),
         "ru": (
             "👋 Здравствуйте! За секунду узнаете, где в Ангрене есть метан, "
+            "пропан или бензин.\n\n"
+            "А сами сможете помочь другим за 2 клика."
+        ),
+    },
+    # Новогодняя обёртка приветствия — включается флагом FESTIVE_MODE
+    # (bot/config.py), сам текст и логика ниже не меняются.
+    "welcome_festive": {
+        "uz": (
+            "❄️🎄 Yangi yil muborak! 1 soniyada bilib oling: Angrenda qayerda "
+            "metan, propan yoki benzin bor.\n\n"
+            "Siz ham 2 bosishda boshqalarga yordam bera olasiz."
+        ),
+        "ru": (
+            "❄️🎄 С Новым годом! За секунду узнаете, где в Ангрене есть метан, "
             "пропан или бензин.\n\n"
             "А сами сможете помочь другим за 2 клика."
         ),

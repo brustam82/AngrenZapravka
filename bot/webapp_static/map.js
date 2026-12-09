@@ -111,6 +111,7 @@
   function renderTopbar() {
     document.getElementById("title").textContent = i18n.map_ui.map_title[lang];
     document.getElementById("lang-toggle").textContent = i18n.lang_names[lang === "uz" ? "ru" : "uz"];
+    document.getElementById("station-count").textContent = "⛽ " + stations.length;
   }
 
   function renderFuelFilter() {
@@ -157,6 +158,19 @@
     container.innerHTML = '<div class="legend-title">' + i18n.map_ui.map_legend_title[lang] + "</div>" + rows;
   }
 
+  function markerIcon(color, pulsing) {
+    return L.divIcon({
+      className: "",
+      html:
+        '<div class="pin" style="background:' +
+        color +
+        '">' +
+        (pulsing ? '<span class="pin-pulse" style="background:' + color + '"></span>' : "") +
+        "</div>",
+      iconSize: [20, 20],
+    });
+  }
+
   function renderMarkers() {
     markers.forEach(function (m) {
       map.removeLayer(m);
@@ -168,13 +182,10 @@
     });
 
     visible.forEach(function (station) {
-      var color = STATUS_COLORS[effectiveStatus(station)];
-      var marker = L.circleMarker([station.lat, station.lng], {
-        radius: 9,
-        color: "#ffffff",
-        weight: 2,
-        fillColor: color,
-        fillOpacity: 0.95,
+      var statusKey = effectiveStatus(station);
+      var color = STATUS_COLORS[statusKey];
+      var marker = L.marker([station.lat, station.lng], {
+        icon: markerIcon(color, statusKey === "working"),
       }).addTo(map);
       marker.bindPopup(popupHtml(station));
       markers.push(marker);
@@ -212,6 +223,9 @@
         i18n = results[0];
         stations = results[1];
 
+        document.body.classList.toggle("festive", i18n.festive === true);
+        if (i18n.festive) startSnow();
+
         map = L.map("map", { zoomControl: true }).setView(mapCenter(), 14);
         L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
           maxZoom: 19,
@@ -224,6 +238,43 @@
       .catch(function (err) {
         document.getElementById("loading").textContent = "Error: " + err;
       });
+  }
+
+  // Лёгкий декоративный снег для новогоднего слоя (festive-режим) — просто
+  // падающие точки на прозрачном canvas поверх карты, без влияния на логику.
+  function startSnow() {
+    var canvas = document.getElementById("snow");
+    var ctx = canvas.getContext("2d");
+
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    resize();
+    window.addEventListener("resize", resize);
+
+    var flakes = [];
+    for (var i = 0; i < 40; i++) {
+      flakes.push({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        r: 1 + Math.random() * 2,
+        s: 0.4 + Math.random(),
+      });
+    }
+
+    (function loop() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+      flakes.forEach(function (f) {
+        f.y += f.s;
+        if (f.y > canvas.height) f.y = 0;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      requestAnimationFrame(loop);
+    })();
   }
 
   document.getElementById("lang-toggle").onclick = function () {
