@@ -5,7 +5,11 @@ from dotenv import load_dotenv
 load_dotenv()
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
-DB_PATH = os.getenv("DB_PATH", "angren_zapravka.db")
+
+# Постоянное хранилище (Supabase/Postgres) — обязателен в проде: диск
+# бесплатного Render-сервиса временный и стирается при каждом деплое/
+# перезапуске, поэтому локальный SQLite-файл для продакшена не годится.
+DATABASE_URL = os.getenv("DATABASE_URL", "")
 
 # Через сколько минут статус считается устаревшим и помечается "нет данных"
 STATUS_STALE_MINUTES = 180

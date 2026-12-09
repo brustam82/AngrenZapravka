@@ -1,11 +1,16 @@
 """
-Слой доступа к данным. MVP использует SQLite (aiosqlite).
+Слой доступа к данным. Хранилище — Postgres (Supabase, бесплатный тариф),
+через пул соединений asyncpg.
 
-Схема спроектирована так, чтобы её можно было напрямую перенести на
-Supabase/Postgres: достаточно создать такие же таблицы в Postgres и
-переписать этот модуль поверх asyncpg/supabase-py, оставив сигнатуры
-функций прежними — остальной код бота (handlers/keyboards) менять не
-придётся.
+Раньше здесь был SQLite (aiosqlite) с файлом на локальном диске — но диск
+бесплатного Render-сервиса временный и стирается при каждом деплое/
+перезапуске контейнера, то есть все отметки статусов и избранное пропадали.
+Postgres живёт отдельно от контейнера бота и переживает любой деплой.
+
+ssl="require" в create_pool обязателен: без явного указания asyncpg на
+этой связке (Windows + пулер Supabase) падает с ConnectionRefusedError
+ещё до начала TLS-рукопожатия — тот же сетевой путь при явном ssl="require"
+подключается без проблем.
 """
 
 from __future__ import annotations
@@ -13,73 +18,64 @@ from __future__ import annotations
 import datetime
 from dataclasses import dataclass
 
-import aiosqlite
+import asyncpg
 
-from bot.config import DB_PATH, STATUS_STALE_MINUTES
+from bot.config import DATABASE_URL, STATUS_STALE_MINUTES
 from bot.i18n import DEFAULT_LANG
+
+_pool: asyncpg.Pool | None = None
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS stations (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id SERIAL PRIMARY KEY,
     name TEXT NOT NULL,
     fuel_type TEXT NOT NULL CHECK (fuel_type IN ('metan', 'propan', 'ai92')),
     address TEXT,
-    latitude REAL NOT NULL,
-    longitude REAL NOT NULL,
+    latitude DOUBLE PRECISION NOT NULL,
+    longitude DOUBLE PRECISION NOT NULL,
     is_placeholder INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'unknown',
     status_updated_at TEXT,
-    status_updated_by INTEGER,
+    status_updated_by BIGINT,
     views_since_update INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at TEXT NOT NULL DEFAULT now()::text
 );
 
 CREATE TABLE IF NOT EXISTS users (
-    user_id INTEGER PRIMARY KEY,
+    user_id BIGINT PRIMARY KEY,
     language TEXT NOT NULL DEFAULT 'uz',
     marks_count INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at TEXT NOT NULL DEFAULT now()::text
 );
 
 CREATE TABLE IF NOT EXISTS favorites (
-    user_id INTEGER NOT NULL,
+    user_id BIGINT NOT NULL,
     station_id INTEGER NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at TEXT NOT NULL DEFAULT now()::text,
     PRIMARY KEY (user_id, station_id)
 );
 """
 
-# Колонки, добавленные в stations после первого релиза. Добавляются через
-# ALTER TABLE ADD COLUMN при старте, если их ещё нет — это позволяет не
-# терять данные в уже развёрнутой (ephemeral на Render, но на всякий случай)
-# базе при обновлении кода.
+# Колонки, добавленные в stations/users после первого релиза. Добавляются
+# через ALTER TABLE ... ADD COLUMN IF NOT EXISTS при старте — так не теряем
+# данные уже развёрнутой базы при обновлении кода.
 STATION_NEW_COLUMNS = {
     "status_confirmed_at": "TEXT",
-    "status_confirmed_by": "INTEGER",
+    "status_confirmed_by": "BIGINT",
     "queue_size": "TEXT",
-    "price": "REAL",
+    "price": "DOUBLE PRECISION",
 }
-
-
-async def _migrate_stations_columns(db: aiosqlite.Connection) -> None:
-    cursor = await db.execute("PRAGMA table_info(stations)")
-    existing = {row[1] for row in await cursor.fetchall()}
-    for column, col_type in STATION_NEW_COLUMNS.items():
-        if column not in existing:
-            await db.execute(f"ALTER TABLE stations ADD COLUMN {column} {col_type}")
-
 
 USER_NEW_COLUMNS = {
     "seen_queue_tip": "INTEGER NOT NULL DEFAULT 0",
 }
 
 
-async def _migrate_users_columns(db: aiosqlite.Connection) -> None:
-    cursor = await db.execute("PRAGMA table_info(users)")
-    existing = {row[1] for row in await cursor.fetchall()}
-    for column, col_type in USER_NEW_COLUMNS.items():
-        if column not in existing:
-            await db.execute(f"ALTER TABLE users ADD COLUMN {column} {col_type}")
+async def _get_pool() -> asyncpg.Pool:
+    global _pool
+    if _pool is None:
+        _pool = await asyncpg.create_pool(dsn=DATABASE_URL, ssl="require", min_size=1, max_size=5)
+    return _pool
 
 
 @dataclass
@@ -111,7 +107,7 @@ class Station:
         return bool(self.status_confirmed_at) and not self.is_stale()
 
 
-def _row_to_station(row: aiosqlite.Row) -> Station:
+def _row_to_station(row: asyncpg.Record) -> Station:
     return Station(
         id=row["id"],
         name=row["name"],
@@ -132,57 +128,58 @@ def _row_to_station(row: aiosqlite.Row) -> Station:
 
 
 async def init_db() -> None:
-    async with aiosqlite.connect(DB_PATH) as db:
-        await db.executescript(SCHEMA)
-        await _migrate_stations_columns(db)
-        await _migrate_users_columns(db)
-        await db.commit()
+    pool = await _get_pool()
+    async with pool.acquire() as conn:
+        for statement in SCHEMA.strip().split(";\n\n"):
+            statement = statement.strip().rstrip(";")
+            if statement:
+                await conn.execute(statement)
+        for column, col_type in STATION_NEW_COLUMNS.items():
+            await conn.execute(f"ALTER TABLE stations ADD COLUMN IF NOT EXISTS {column} {col_type}")
+        for column, col_type in USER_NEW_COLUMNS.items():
+            await conn.execute(f"ALTER TABLE users ADD COLUMN IF NOT EXISTS {column} {col_type}")
 
 
 async def seed_if_empty(seed_rows: list[dict]) -> None:
-    async with aiosqlite.connect(DB_PATH) as db:
-        cursor = await db.execute("SELECT COUNT(*) FROM stations")
-        (count,) = await cursor.fetchone()
-        if count > 0:
-            return
-        for row in seed_rows:
-            await db.execute(
-                """
-                INSERT INTO stations (name, fuel_type, address, latitude, longitude, is_placeholder)
-                VALUES (:name, :fuel_type, :address, :latitude, :longitude, :is_placeholder)
-                """,
-                row,
-            )
-        await db.commit()
+    pool = await _get_pool()
+    count = await pool.fetchval("SELECT COUNT(*) FROM stations")
+    if count > 0:
+        return
+    for row in seed_rows:
+        await pool.execute(
+            """
+            INSERT INTO stations (name, fuel_type, address, latitude, longitude, is_placeholder)
+            VALUES ($1, $2, $3, $4, $5, $6)
+            """,
+            row["name"],
+            row["fuel_type"],
+            row["address"],
+            row["latitude"],
+            row["longitude"],
+            int(row["is_placeholder"]),
+        )
 
 
 async def get_all_stations() -> list[Station]:
-    async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
-        cursor = await db.execute("SELECT * FROM stations ORDER BY fuel_type, name")
-        rows = await cursor.fetchall()
-        return [_row_to_station(r) for r in rows]
+    pool = await _get_pool()
+    rows = await pool.fetch("SELECT * FROM stations ORDER BY fuel_type, name")
+    return [_row_to_station(r) for r in rows]
 
 
 async def get_station(station_id: int) -> Station | None:
-    async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
-        cursor = await db.execute("SELECT * FROM stations WHERE id = ?", (station_id,))
-        row = await cursor.fetchone()
-        return _row_to_station(row) if row else None
+    pool = await _get_pool()
+    row = await pool.fetchrow("SELECT * FROM stations WHERE id = $1", station_id)
+    return _row_to_station(row) if row else None
 
 
 async def record_views(station_ids: list[int]) -> None:
     if not station_ids:
         return
-    async with aiosqlite.connect(DB_PATH) as db:
-        placeholders = ",".join("?" * len(station_ids))
-        await db.execute(
-            f"UPDATE stations SET views_since_update = views_since_update + 1 "
-            f"WHERE id IN ({placeholders})",
-            station_ids,
-        )
-        await db.commit()
+    pool = await _get_pool()
+    await pool.execute(
+        "UPDATE stations SET views_since_update = views_since_update + 1 WHERE id = ANY($1::int[])",
+        station_ids,
+    )
 
 
 async def update_station_status(
@@ -204,53 +201,61 @@ async def update_station_status(
     просмотров нужно для сообщения "отдачи" автору предыдущей отметки.
     """
     now = datetime.datetime.utcnow().isoformat()
-    async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
-        cursor = await db.execute(
-            "SELECT status, status_updated_at, status_updated_by, views_since_update "
-            "FROM stations WHERE id = ?",
-            (station_id,),
-        )
-        row = await cursor.fetchone()
-        previous_views = row["views_since_update"] if row else 0
+    pool = await _get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                "SELECT status, status_updated_at, status_updated_by, views_since_update "
+                "FROM stations WHERE id = $1",
+                station_id,
+            )
+            previous_views = row["views_since_update"] if row else 0
 
-        is_confirmation = False
-        if row and row["status"] == status and row["status_updated_by"] is not None:
-            if row["status_updated_by"] != user_id and row["status_updated_at"]:
-                age = datetime.datetime.utcnow() - datetime.datetime.fromisoformat(
-                    row["status_updated_at"]
+            is_confirmation = False
+            if row and row["status"] == status and row["status_updated_by"] is not None:
+                if row["status_updated_by"] != user_id and row["status_updated_at"]:
+                    age = datetime.datetime.utcnow() - datetime.datetime.fromisoformat(
+                        row["status_updated_at"]
+                    )
+                    is_confirmation = age <= datetime.timedelta(hours=1)
+
+            if is_confirmation:
+                await conn.execute(
+                    """
+                    UPDATE stations
+                    SET status_confirmed_at = $1, status_confirmed_by = $2, queue_size = $3, price = $4
+                    WHERE id = $5
+                    """,
+                    now,
+                    user_id,
+                    queue_size,
+                    price,
+                    station_id,
                 )
-                is_confirmation = age <= datetime.timedelta(hours=1)
-
-        if is_confirmation:
-            await db.execute(
+            else:
+                await conn.execute(
+                    """
+                    UPDATE stations
+                    SET status = $1, status_updated_at = $2, status_updated_by = $3,
+                        status_confirmed_at = NULL, status_confirmed_by = NULL,
+                        views_since_update = 0, queue_size = $4, price = $5
+                    WHERE id = $6
+                    """,
+                    status,
+                    now,
+                    user_id,
+                    queue_size,
+                    price,
+                    station_id,
+                )
+            await conn.execute(
                 """
-                UPDATE stations
-                SET status_confirmed_at = ?, status_confirmed_by = ?, queue_size = ?, price = ?
-                WHERE id = ?
+                INSERT INTO users (user_id, marks_count) VALUES ($1, 1)
+                ON CONFLICT (user_id) DO UPDATE SET marks_count = users.marks_count + 1
                 """,
-                (now, user_id, queue_size, price, station_id),
+                user_id,
             )
-        else:
-            await db.execute(
-                """
-                UPDATE stations
-                SET status = ?, status_updated_at = ?, status_updated_by = ?,
-                    status_confirmed_at = NULL, status_confirmed_by = NULL,
-                    views_since_update = 0, queue_size = ?, price = ?
-                WHERE id = ?
-                """,
-                (status, now, user_id, queue_size, price, station_id),
-            )
-        await db.execute(
-            """
-            INSERT INTO users (user_id, marks_count) VALUES (?, 1)
-            ON CONFLICT(user_id) DO UPDATE SET marks_count = marks_count + 1
-            """,
-            (user_id,),
-        )
-        await db.commit()
-        return previous_views, is_confirmation
+            return previous_views, is_confirmation
 
 
 async def add_station(
@@ -260,74 +265,73 @@ async def add_station(
     latitude: float,
     longitude: float,
 ) -> int:
-    async with aiosqlite.connect(DB_PATH) as db:
-        cursor = await db.execute(
-            """
-            INSERT INTO stations (name, fuel_type, address, latitude, longitude, is_placeholder)
-            VALUES (?, ?, ?, ?, ?, 0)
-            """,
-            (name, fuel_type, address, latitude, longitude),
-        )
-        await db.commit()
-        return cursor.lastrowid
+    pool = await _get_pool()
+    return await pool.fetchval(
+        """
+        INSERT INTO stations (name, fuel_type, address, latitude, longitude, is_placeholder)
+        VALUES ($1, $2, $3, $4, $5, 0)
+        RETURNING id
+        """,
+        name,
+        fuel_type,
+        address,
+        latitude,
+        longitude,
+    )
 
 
 async def update_station_field(station_id: int, field: str, value) -> None:
     """Обновляет одно поле заправки. `field` берётся из фиксированного набора
     в handlers/admin.py, а не из пользовательского ввода, поэтому подстановка
     имени колонки в SQL здесь безопасна."""
-    async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute(f"UPDATE stations SET {field} = ? WHERE id = ?", (value, station_id))
-        await db.commit()
+    pool = await _get_pool()
+    await pool.execute(f"UPDATE stations SET {field} = $1 WHERE id = $2", value, station_id)
 
 
 async def update_station_location(station_id: int, latitude: float, longitude: float) -> None:
-    async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute(
-            "UPDATE stations SET latitude = ?, longitude = ? WHERE id = ?",
-            (latitude, longitude, station_id),
-        )
-        await db.commit()
+    pool = await _get_pool()
+    await pool.execute(
+        "UPDATE stations SET latitude = $1, longitude = $2 WHERE id = $3",
+        latitude,
+        longitude,
+        station_id,
+    )
 
 
 async def delete_station(station_id: int) -> None:
-    async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute("DELETE FROM stations WHERE id = ?", (station_id,))
-        await db.commit()
+    pool = await _get_pool()
+    await pool.execute("DELETE FROM stations WHERE id = $1", station_id)
 
 
 async def get_or_create_user_language(user_id: int) -> str:
-    async with aiosqlite.connect(DB_PATH) as db:
-        cursor = await db.execute("SELECT language FROM users WHERE user_id = ?", (user_id,))
-        row = await cursor.fetchone()
-        if row:
-            return row[0]
-        await db.execute(
-            "INSERT INTO users (user_id, language) VALUES (?, ?)", (user_id, DEFAULT_LANG)
-        )
-        await db.commit()
-        return DEFAULT_LANG
+    pool = await _get_pool()
+    row = await pool.fetchrow("SELECT language FROM users WHERE user_id = $1", user_id)
+    if row:
+        return row["language"]
+    await pool.execute(
+        "INSERT INTO users (user_id, language) VALUES ($1, $2) ON CONFLICT (user_id) DO NOTHING",
+        user_id,
+        DEFAULT_LANG,
+    )
+    return DEFAULT_LANG
 
 
 async def set_user_language(user_id: int, language: str) -> None:
-    async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute(
-            """
-            INSERT INTO users (user_id, language) VALUES (?, ?)
-            ON CONFLICT(user_id) DO UPDATE SET language = excluded.language
-            """,
-            (user_id, language),
-        )
-        await db.commit()
+    pool = await _get_pool()
+    await pool.execute(
+        """
+        INSERT INTO users (user_id, language) VALUES ($1, $2)
+        ON CONFLICT (user_id) DO UPDATE SET language = excluded.language
+        """,
+        user_id,
+        language,
+    )
 
 
 async def get_user_marks_count(user_id: int) -> int:
-    async with aiosqlite.connect(DB_PATH) as db:
-        cursor = await db.execute(
-            "SELECT marks_count FROM users WHERE user_id = ?", (user_id,)
-        )
-        row = await cursor.fetchone()
-        return row[0] if row else 0
+    pool = await _get_pool()
+    row = await pool.fetchrow("SELECT marks_count FROM users WHERE user_id = $1", user_id)
+    return row["marks_count"] if row else 0
 
 
 async def toggle_favorite(user_id: int, station_id: int) -> bool:
@@ -336,61 +340,45 @@ async def toggle_favorite(user_id: int, station_id: int) -> bool:
     Возвращает True, если после вызова заправка в избранном, False — если
     убрана.
     """
-    async with aiosqlite.connect(DB_PATH) as db:
-        cursor = await db.execute(
-            "SELECT 1 FROM favorites WHERE user_id = ? AND station_id = ?",
-            (user_id, station_id),
+    pool = await _get_pool()
+    exists = await pool.fetchrow(
+        "SELECT 1 FROM favorites WHERE user_id = $1 AND station_id = $2", user_id, station_id
+    )
+    if exists:
+        await pool.execute(
+            "DELETE FROM favorites WHERE user_id = $1 AND station_id = $2", user_id, station_id
         )
-        exists = await cursor.fetchone()
-        if exists:
-            await db.execute(
-                "DELETE FROM favorites WHERE user_id = ? AND station_id = ?",
-                (user_id, station_id),
-            )
-            await db.commit()
-            return False
-        await db.execute(
-            "INSERT INTO favorites (user_id, station_id) VALUES (?, ?)",
-            (user_id, station_id),
-        )
-        await db.commit()
-        return True
+        return False
+    await pool.execute(
+        "INSERT INTO favorites (user_id, station_id) VALUES ($1, $2)", user_id, station_id
+    )
+    return True
 
 
 async def get_user_favorite_ids(user_id: int) -> set[int]:
-    async with aiosqlite.connect(DB_PATH) as db:
-        cursor = await db.execute(
-            "SELECT station_id FROM favorites WHERE user_id = ?", (user_id,)
-        )
-        rows = await cursor.fetchall()
-        return {row[0] for row in rows}
+    pool = await _get_pool()
+    rows = await pool.fetch("SELECT station_id FROM favorites WHERE user_id = $1", user_id)
+    return {row["station_id"] for row in rows}
 
 
 async def get_favorite_user_ids(station_id: int) -> list[int]:
-    async with aiosqlite.connect(DB_PATH) as db:
-        cursor = await db.execute(
-            "SELECT user_id FROM favorites WHERE station_id = ?", (station_id,)
-        )
-        rows = await cursor.fetchall()
-        return [row[0] for row in rows]
+    pool = await _get_pool()
+    rows = await pool.fetch("SELECT user_id FROM favorites WHERE station_id = $1", station_id)
+    return [row["user_id"] for row in rows]
 
 
 async def has_seen_queue_tip(user_id: int) -> bool:
-    async with aiosqlite.connect(DB_PATH) as db:
-        cursor = await db.execute(
-            "SELECT seen_queue_tip FROM users WHERE user_id = ?", (user_id,)
-        )
-        row = await cursor.fetchone()
-        return bool(row[0]) if row else False
+    pool = await _get_pool()
+    row = await pool.fetchrow("SELECT seen_queue_tip FROM users WHERE user_id = $1", user_id)
+    return bool(row["seen_queue_tip"]) if row else False
 
 
 async def mark_seen_queue_tip(user_id: int) -> None:
-    async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute(
-            """
-            INSERT INTO users (user_id, seen_queue_tip) VALUES (?, 1)
-            ON CONFLICT(user_id) DO UPDATE SET seen_queue_tip = 1
-            """,
-            (user_id,),
-        )
-        await db.commit()
+    pool = await _get_pool()
+    await pool.execute(
+        """
+        INSERT INTO users (user_id, seen_queue_tip) VALUES ($1, 1)
+        ON CONFLICT (user_id) DO UPDATE SET seen_queue_tip = 1
+        """,
+        user_id,
+    )
