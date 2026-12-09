@@ -11,14 +11,15 @@ from bot.i18n import FUEL_LABELS, LANG_NAMES, QUEUE_LABELS, STATUS_LABELS, btn, 
 
 
 def main_menu(lang: str) -> ReplyKeyboardMarkup:
-    # Только 4 главных действия + "Ещё" — второстепенное (язык, помощь,
-    # профиль) спрятано на уровень глубже, чтобы не превращать меню в
-    # простыню кнопок.
+    # Карта — главный визуальный козырь (вид "как у Яндекс/Glovo"), поэтому
+    # вынесена на верхний уровень, а не спрятана в "Ещё". Остальное
+    # второстепенное (язык, помощь, профиль, избранное) — глубже, чтобы не
+    # превращать меню в простыню кнопок.
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text=btn("status", lang)), KeyboardButton(text=btn("nearest", lang))],
             [KeyboardButton(text=btn("update", lang)), KeyboardButton(text=btn("add", lang))],
-            [KeyboardButton(text=btn("more", lang))],
+            [KeyboardButton(text=btn("map", lang)), KeyboardButton(text=btn("more", lang))],
         ],
         resize_keyboard=True,
     )
@@ -28,7 +29,6 @@ def more_menu(lang: str) -> InlineKeyboardMarkup:
     dest_lang = other_lang(lang)
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text=btn("map", lang), callback_data="more:map")],
             [InlineKeyboardButton(text=btn("favorites", lang), callback_data="more:favorites")],
             [InlineKeyboardButton(text=btn("how", lang), callback_data="more:how")],
             [InlineKeyboardButton(text=btn("profile", lang), callback_data="more:profile")],

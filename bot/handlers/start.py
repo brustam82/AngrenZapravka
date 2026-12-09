@@ -56,10 +56,10 @@ async def open_more_menu(message: Message, state: FSMContext, lang: str) -> None
     await message.answer(t("more_menu_title", lang), reply_markup=more_menu(lang))
 
 
-@router.callback_query(F.data == "more:map")
-async def more_map(callback: CallbackQuery, lang: str) -> None:
-    await callback.message.edit_text(t("map_menu_text", lang), reply_markup=map_open_keyboard(lang))
-    await callback.answer()
+@router.message(F.text.func(lambda text: is_button("map", text)))
+async def open_map_menu(message: Message, state: FSMContext, lang: str) -> None:
+    await state.clear()
+    await message.answer(t("map_menu_text", lang), reply_markup=map_open_keyboard(lang))
 
 
 @router.callback_query(F.data == "more:how")
