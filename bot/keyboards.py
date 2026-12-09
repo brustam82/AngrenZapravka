@@ -119,6 +119,7 @@ def station_actions_keyboard(station: Station, lang: str, is_fav: bool) -> Inlin
                 ),
             ],
             [InlineKeyboardButton(text=btn("share", lang), callback_data=f"share:{station.id}")],
+            [InlineKeyboardButton(text=btn("dispute", lang), callback_data=f"dispute:{station.id}")],
         ]
     )
 

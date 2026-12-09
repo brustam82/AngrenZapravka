@@ -121,6 +121,21 @@ async def choose_status(callback: CallbackQuery, state: FSMContext, lang: str) -
     await callback.answer()
 
 
+@router.callback_query(F.data.startswith("dispute:"))
+async def dispute_status(callback: CallbackQuery, lang: str) -> None:
+    station_id = int(callback.data.split(":")[1])
+    station = await get_station(station_id)
+    if not station:
+        await callback.answer(t("station_not_found", lang), show_alert=True)
+        return
+
+    await callback.message.answer(
+        t("dispute_prompt", lang, name=esc(station.name)),
+        reply_markup=status_choice_keyboard(station_id, lang),
+    )
+    await callback.answer()
+
+
 @router.callback_query(F.data.startswith("set_status:"))
 async def set_status(callback: CallbackQuery, lang: str) -> None:
     _, station_id_str, status_key = callback.data.split(":")

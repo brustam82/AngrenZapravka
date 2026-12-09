@@ -49,6 +49,7 @@ BUTTONS = {
     "edit_location": {"uz": "🧭 Joylashuvi", "ru": "🧭 Координаты"},
     "edit_delete": {"uz": "🗑 Zapravkani o'chirish", "ru": "🗑 Удалить заправку"},
     "confirm_delete": {"uz": "🗑 Ha, o'chirish", "ru": "🗑 Да, удалить"},
+    "dispute": {"uz": "❗️ Bu unday emas", "ru": "❗️ Это не так"},
 }
 
 # Названия языков для переключателя — показываем язык, НА КОТОРЫЙ переключаем
@@ -207,6 +208,10 @@ TEXTS = {
     "choose_status_for_station": {
         "uz": "{step} ⛽ <b>{name}</b>\n\nHozirgi holatni tanlang:",
         "ru": "{step} ⛽ <b>{name}</b>\n\nВыберите текущий статус:",
+    },
+    "dispute_prompt": {
+        "uz": "❗️ ⛽ <b>{name}</b>\n\nRahmat, tekshirib ko'rdingiz! Hozirgi holatni qanday deb bilasiz?",
+        "ru": "❗️ ⛽ <b>{name}</b>\n\nСпасибо, что проверили! Каким видите статус на самом деле?",
     },
     "status_updated": {
         "uz": "✅ Rahmat! Holat yangilandi.\n\n⛽ <b>{name}</b> — {status}",
