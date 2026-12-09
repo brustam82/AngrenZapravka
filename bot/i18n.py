@@ -3,6 +3,11 @@
 лежат в словарях ниже, ключ языка — 'uz' (узбекский, латиница, язык по
 умолчанию) или 'ru'.
 
+Обращение к пользователю везде формальное — "Вы" на русском (siz-форма
+глаголов на узбекском), а не "ты"/"sen". Это касается прямых обращений в
+TEXTS; короткие названия кнопок в BUTTONS — именные/инфинитивные формы
+("Добавить", "Qo'shish"), в них разница ты/Вы не выражается.
+
 Сообщения отправляются с parse_mode=HTML (см. main.py), поэтому любой
 пользовательский текст (название заправки, адрес) перед вставкой в t()
 обязательно пропускается через esc(), иначе он может сломать разметку.
@@ -128,15 +133,15 @@ def step(n: int, total: int, lang: str) -> str:
 TEXTS = {
     "welcome": {
         "uz": (
-            "👋 Salom! Angrenda metan, propan va benzin qayerda ishlayotganini "
-            "shu yerdan bilib olasan.\n\n"
-            "O'zing turgan joydagi zapravka holatini ham 2 ta bosishda "
-            "yangilaysan."
+            "👋 Assalomu alaykum! Angrenda metan, propan va benzin qayerda "
+            "ishlayotganini shu yerdan bilib olasiz.\n\n"
+            "O'zingiz turgan joyingizdagi zapravka holatini ham 2 ta "
+            "bosishda yangilaysiz."
         ),
         "ru": (
-            "👋 Привет! Здесь ты узнаешь, где в Ангрене сейчас работает "
-            "метан, пропан и бензин.\n\n"
-            "А статус заправки, где стоишь сам — обновишь за 2 клика."
+            "👋 Здравствуйте! Здесь Вы узнаете, где в Ангрене сейчас "
+            "работает метан, пропан и бензин.\n\n"
+            "А статус заправки, где находитесь Вы, — обновите за 2 клика."
         ),
     },
     "lang_changed": {
@@ -147,22 +152,24 @@ TEXTS = {
         "uz": (
             "ℹ️ <b>Qanday ishlaydi:</b>\n\n"
             "📍 Zapravkalar — barcha zapravkalar va ularning holati.\n"
-            "🧭 Eng yaqini — yoqilg'i turini tanla, joylashuvingni yubor — "
-            "eng yaqin ishlayotgan zapravkagacha yo'nalish olasan.\n"
-            "✅ Holat belgilash — hozir zapravkadamisan? Holatini belgila, "
-            "tekshirmasdan darhol yangilanadi.\n"
-            "➕ Qo'shish — kerakli zapravka ro'yxatda yo'qmi? O'zing qo'sh.\n\n"
+            "🧭 Eng yaqini — yoqilg'i turini tanlang, joylashuvingizni "
+            "yuboring — eng yaqin ishlayotgan zapravkagacha yo'nalish "
+            "olasiz.\n"
+            "✅ Holat belgilash — hozir zapravkadamisiz? Holatini "
+            "belgilang, tekshirmasdan darhol yangilanadi.\n"
+            "➕ Qo'shish — kerakli zapravka ro'yxatda yo'qmi? O'zingiz "
+            "qo'shing.\n\n"
             "Holat 3 soatdan keyin eskiradi va «ma'lumot yo'q» bo'lib "
             "ko'rinadi."
         ),
         "ru": (
             "ℹ️ <b>Как это работает:</b>\n\n"
             "📍 Заправки — список всех заправок и их статус.\n"
-            "🧭 Ближайшая — выбери топливо, пришли геолокацию — получишь "
-            "маршрут до ближайшей рабочей заправки.\n"
-            "✅ Отметить статус — ты на заправке? Отметь статус, обновится "
-            "сразу, без проверки.\n"
-            "➕ Добавить — нужной заправки нет в списке? Добавь сам.\n\n"
+            "🧭 Ближайшая — выберите топливо, пришлите геолокацию — "
+            "получите маршрут до ближайшей рабочей заправки.\n"
+            "✅ Отметить статус — Вы на заправке? Отметьте статус, он "
+            "обновится сразу, без проверки.\n"
+            "➕ Добавить — нужной заправки нет в списке? Добавьте её сами.\n\n"
             "Статус устаревает через 3 часа и помечается как «нет данных»."
         ),
     },
@@ -173,55 +180,56 @@ TEXTS = {
     "status_empty": {
         "uz": (
             "Hali hech qanday zapravka qo'shilmagan.\n"
-            "➕ «Qo'shish» orqali birinchisini qo'sh — bu yarim daqiqa oladi."
+            "➕ «Qo'shish» orqali birinchisini qo'shing — bu yarim daqiqa "
+            "oladi."
         ),
         "ru": (
             "Заправок пока нет в списке.\n"
-            "Добавь первую через ➕ «Добавить» — это займёт полминуты."
+            "Добавьте первую через ➕ «Добавить» — это займёт полминуты."
         ),
     },
     "updated_just_now": {"uz": "hozirgina yangilangan", "ru": "обновлено только что"},
     "updated_minutes_ago": {"uz": "{n} daqiqa oldin yangilangan", "ru": "обновлено {n} мин назад"},
     "updated_hours_ago": {"uz": "{n} soat oldin yangilangan", "ru": "обновлено {n} ч назад"},
     "choose_station_for_update": {
-        "uz": "{step} Qaysi zapravkadasan? Ro'yxatdan tanla yoki joylashuvingni yubor.",
-        "ru": "{step} На какой ты заправке? Выбери из списка или пришли геолокацию.",
+        "uz": "{step} Qaysi zapravkadasiz? Ro'yxatdan tanlang yoki joylashuvingizni yuboring.",
+        "ru": "{step} На какой Вы заправке? Выберите из списка или пришлите геолокацию.",
     },
     "nearest_station_found": {
         "uz": "📍 Eng yaqin zapravka:\n⛽ <b>{name}</b>",
         "ru": "📍 Ближайшая заправка:\n⛽ <b>{name}</b>",
     },
     "choose_status_for_station": {
-        "uz": "{step} ⛽ <b>{name}</b>\n\nHozirgi holatni tanla:",
-        "ru": "{step} ⛽ <b>{name}</b>\n\nВыбери текущий статус:",
+        "uz": "{step} ⛽ <b>{name}</b>\n\nHozirgi holatni tanlang:",
+        "ru": "{step} ⛽ <b>{name}</b>\n\nВыберите текущий статус:",
     },
     "status_updated": {
         "uz": "✅ Rahmat! Holat yangilandi.\n\n⛽ <b>{name}</b> — {status}",
         "ru": "✅ Спасибо! Статус обновлён.\n\n⛽ <b>{name}</b> — {status}",
     },
     "feedback_views": {
-        "uz": "\n\n👀 Avvalgi belgingga {n} ta haydovchi qaradi — foydali bo'lding!",
-        "ru": "\n\n👀 Твою прошлую отметку увидели {n} водителей — не зря старался!",
+        "uz": "\n\n👀 Avvalgi belgingizga {n} ta haydovchi qaradi — foydali bo'ldingiz!",
+        "ru": "\n\n👀 Вашу прошлую отметку увидели {n} водителей — не зря старались!",
     },
     "title_line": {
-        "uz": "\n\n🏅 Yangi unvon: <b>{title}</b> ({count} ta belgi). Davom et!",
+        "uz": "\n\n🏅 Yangi unvon: <b>{title}</b> ({count} ta belgi). Davom eting!",
         "ru": "\n\n🏅 Новое звание: <b>{title}</b> (отметок: {count}). Так держать!",
     },
     "station_not_found": {
-        "uz": "Bu zapravka topilmadi — ehtimol o'chirilgan. /menu orqali qaytadan boshla.",
-        "ru": "Эта заправка не найдена — возможно, её удалили. Начни заново через /menu.",
+        "uz": "Bu zapravka topilmadi — ehtimol o'chirilgan. /menu orqali qaytadan boshlang.",
+        "ru": "Эта заправка не найдена — возможно, её удалили. Начните заново через /menu.",
     },
     "send_location_prompt": {
-        "uz": "📍 Joylashuvingni yubor — eng yaqin zapravkani topamiz.",
-        "ru": "📍 Пришли геолокацию — найдём ближайшую заправку.",
+        "uz": "📍 Joylashuvingizni yuboring — eng yaqin zapravkani topamiz.",
+        "ru": "📍 Пришлите геолокацию — найдём ближайшую заправку.",
     },
     "nearest_choose_fuel": {
         "uz": "{step} Qaysi yoqilg'i kerak?",
         "ru": "{step} Какое топливо нужно?",
     },
     "nearest_send_location": {
-        "uz": "{step} Endi joylashuvingni yubor:",
-        "ru": "{step} Теперь пришли геолокацию:",
+        "uz": "{step} Endi joylashuvingizni yuboring:",
+        "ru": "{step} Теперь пришлите геолокацию:",
     },
     "nearest_results_header": {
         "uz": "🧭 <b>Eng yaqin ishlayotgan zapravkalar:</b>",
@@ -250,8 +258,8 @@ TEXTS = {
         "ru": "{step} Как называется заправка? Например: АГЗС «Нурафшон».",
     },
     "add_name_empty": {
-        "uz": "Nomini matn ko'rinishida yoz, iltimos.",
-        "ru": "Пришли название текстом, пожалуйста.",
+        "uz": "Nomini matn ko'rinishida yozing, iltimos.",
+        "ru": "Пришлите название текстом, пожалуйста.",
     },
     "add_ask_fuel": {
         "uz": "{step} Bu yerda qanday yoqilg'i bor?",
@@ -260,12 +268,12 @@ TEXTS = {
     "add_ask_location": {
         "uz": (
             "{step} Topildi: {fuel}\n\n"
-            "Joylashuvni yubor: 📎 orqali Location, Yandex/Google Maps "
+            "Joylashuvni yuboring: 📎 orqali Location, Yandex/Google Maps "
             "havolasi yoki shunchaki \"kenglik, uzunlik\" (masalan: 41.0123, 70.0456)."
         ),
         "ru": (
             "{step} Топливо: {fuel}\n\n"
-            "Пришли местоположение: 📎 геолокацию, ссылку на Яндекс/Google "
+            "Пришлите местоположение: 📎 геолокацию, ссылку на Яндекс/Google "
             "Карты или просто «широта, долгота» (например: 41.0123, 70.0456)."
         ),
     },
@@ -275,37 +283,37 @@ TEXTS = {
             "unda koordinata yo'q — ular faqat Yandex serverida ochilganda paydo bo'ladi.\n\n"
             "Buning o'rniga:\n"
             "• «Поделиться» oynasida havola ostida chiqqan sonlarni (masalan: "
-            "41.0123, 70.0456) nusxalab yubor;\n"
+            "41.0123, 70.0456) nusxalab yuboring;\n"
             "• yoki havolani brauzerda ochib, manzil satridagi TO'LIQ havolani "
-            "(ll= bilan) nusxalab yubor;\n"
-            "• yoki 📎 orqali geolokatsiya yubor."
+            "(ll= bilan) nusxalab yuboring;\n"
+            "• yoki 📎 orqali geolokatsiya yuboring."
         ),
         "ru": (
             "😕 Это короткая ссылка карты (из кнопки «Поделиться») — в ней нет "
             "координат, они подставляются только на сервере при переходе по ней.\n\n"
             "Вместо неё:\n"
-            "• скопируй числа под ссылкой в окне «Поделиться» (например: "
+            "• скопируйте числа под ссылкой в окне «Поделиться» (например: "
             "41.0123, 70.0456);\n"
-            "• или открой ссылку в браузере и скопируй ПОЛНУЮ ссылку из "
+            "• или откройте ссылку в браузере и скопируйте ПОЛНУЮ ссылку из "
             "адресной строки (с ll=);\n"
-            "• или пришли геолокацию через 📎."
+            "• или пришлите геолокацию через 📎."
         ),
     },
     "add_location_parse_failed": {
         "uz": (
-            "😕 Joylashuvni aniqlab bo'lmadi. 📎 orqali geolokatsiya yubor, "
+            "😕 Joylashuvni aniqlab bo'lmadi. 📎 orqali geolokatsiya yuboring, "
             "yoki Yandex/Google Maps havolasini, yoki \"kenglik, uzunlik\" "
-            "formatida yoz."
+            "formatida yozing."
         ),
         "ru": (
-            "😕 Не получилось распознать местоположение. Пришли геолокацию "
+            "😕 Не получилось распознать местоположение. Пришлите геолокацию "
             "через 📎, или ссылку на Яндекс/Google Карты, или в формате "
             "«широта, долгота»."
         ),
     },
     "add_need_location": {
-        "uz": "📎 orqali joylashuv yubor, matn emas.",
-        "ru": "Пришли геолокацию через 📎, а не текст.",
+        "uz": "📎 orqali joylashuv yuboring, matn emas.",
+        "ru": "Пришлите геолокацию через 📎, а не текст.",
     },
     "add_done": {
         "uz": (
@@ -322,25 +330,25 @@ TEXTS = {
         "ru": "Отменено. /menu — главное меню.",
     },
     "profile_count_line": {
-        "uz": "📊 Sen {count} marta holat yangilading.",
-        "ru": "📊 Ты обновил(а) статус {count} раз(а).",
+        "uz": "📊 Siz {count} marta holat yangiladingiz.",
+        "ru": "📊 Вы обновили статус {count} раз(а).",
     },
     "profile_title_line": {
-        "uz": "🏅 Hozirgi unvoning: <b>{title}</b>.",
-        "ru": "🏅 Твоё звание: <b>{title}</b>.",
+        "uz": "🏅 Hozirgi unvoningiz: <b>{title}</b>.",
+        "ru": "🏅 Ваше звание: <b>{title}</b>.",
     },
     "profile_next_title_line": {
-        "uz": "Yana {remaining} marta yangilasang — birinchi unvoningni olasan!",
-        "ru": "Ещё {remaining} раз — и получишь первое звание!",
+        "uz": "Yana {remaining} marta yangilasangiz — birinchi unvoningizni olasiz!",
+        "ru": "Ещё {remaining} раз — и Вы получите первое звание!",
     },
     "profile_zero": {
         "uz": (
-            "Hali birorta ham holat yangilamading.\n"
-            "✅ «Holat belgilash» orqali boshla!"
+            "Hali birorta ham holat yangilamadingiz.\n"
+            "✅ «Holat belgilash» orqali boshlang!"
         ),
         "ru": (
-            "Пока ни разу не обновлял(а) статус.\n"
-            "✅ Начни через «Отметить статус»!"
+            "Вы ещё ни разу не обновляли статус.\n"
+            "✅ Начните через «Отметить статус»!"
         ),
     },
     "admin_not_allowed": {
@@ -360,31 +368,31 @@ TEXTS = {
         "ru": "⛽ <b>{name}</b>\n\nЧто меняем?",
     },
     "admin_ask_name": {
-        "uz": "Yangi nomini yoz:",
-        "ru": "Пришли новое название:",
+        "uz": "Yangi nomini yozing:",
+        "ru": "Пришлите новое название:",
     },
     "admin_ask_address": {
-        "uz": "Yangi manzilni yoz:",
-        "ru": "Пришли новый адрес:",
+        "uz": "Yangi manzilni yozing:",
+        "ru": "Пришлите новый адрес:",
     },
     "admin_ask_location": {
         "uz": (
-            "Yangi joylashuvni yubor: 📎 orqali Location, Yandex/Google "
+            "Yangi joylashuvni yuboring: 📎 orqali Location, Yandex/Google "
             "Maps havolasi yoki \"kenglik, uzunlik\" (masalan: 41.0123, 70.0456)."
         ),
         "ru": (
-            "Пришли новое местоположение: 📎 геолокацию, ссылку на "
+            "Пришлите новое местоположение: 📎 геолокацию, ссылку на "
             "Яндекс/Google Карты или «широта, долгота» (например: 41.0123, 70.0456)."
         ),
     },
     "admin_location_parse_failed": {
         "uz": (
-            "😕 Joylashuvni aniqlab bo'lmadi. 📎 orqali geolokatsiya yubor, "
+            "😕 Joylashuvni aniqlab bo'lmadi. 📎 orqali geolokatsiya yuboring, "
             "yoki Yandex/Google Maps havolasini, yoki \"kenglik, uzunlik\" "
-            "formatida yoz."
+            "formatida yozing."
         ),
         "ru": (
-            "😕 Не получилось распознать местоположение. Пришли геолокацию "
+            "😕 Не получилось распознать местоположение. Пришлите геолокацию "
             "через 📎, или ссылку на Яндекс/Google Карты, или в формате "
             "«широта, долгота»."
         ),
@@ -406,12 +414,12 @@ TEXTS = {
         "ru": "🚦 Какая очередь? (необязательно)",
     },
     "ask_price": {
-        "uz": "💵 Narxini yoz (so'm/litr), yoki o'tkazib yubor:",
-        "ru": "💵 Пришли цену (сум/литр) текстом, или пропусти:",
+        "uz": "💵 Narxini yozing (so'm/litr) yoki o'tkazib yuboring:",
+        "ru": "💵 Пришлите цену (сум/литр) текстом или пропустите:",
     },
     "price_invalid": {
-        "uz": "😕 Narxni raqam ko'rinishida yoz (masalan: 12000), yoki o'tkazib yubor.",
-        "ru": "😕 Пришли цену числом (например: 12000), или пропусти.",
+        "uz": "😕 Narxni raqam ko'rinishida yozing (masalan: 12000) yoki o'tkazib yuboring.",
+        "ru": "😕 Пришлите цену числом (например: 12000) или пропустите.",
     },
     "price_line": {
         "uz": "\n   💵 {price} so'm/litr",
@@ -430,20 +438,20 @@ TEXTS = {
         "ru": "☆ Убрано из избранного",
     },
     "favorites_toggle_title": {
-        "uz": "⭐ Sevimlilarni belgilash uchun bos (⭐ — sevimlida, ☆ — yo'q):",
-        "ru": "⭐ Нажми, чтобы добавить/убрать из избранного (⭐ — в избранном, ☆ — нет):",
+        "uz": "⭐ Sevimlilarni belgilash uchun bosing (⭐ — sevimlida, ☆ — yo'q):",
+        "ru": "⭐ Нажмите, чтобы добавить/убрать из избранного (⭐ — в избранном, ☆ — нет):",
     },
     "favorites_list_header": {
-        "uz": "⭐ <b>Sevimli zapravkalaring:</b>",
-        "ru": "⭐ <b>Твои избранные заправки:</b>",
+        "uz": "⭐ <b>Sevimli zapravkalaringiz:</b>",
+        "ru": "⭐ <b>Ваши избранные заправки:</b>",
     },
     "favorites_empty": {
-        "uz": "Hali sevimli zapravka tanlanmagan. Yuqoridagi ro'yxatdan ⭐ bos.",
-        "ru": "Избранных заправок пока нет. Нажми ⭐ в списке выше, чтобы добавить.",
+        "uz": "Hali sevimli zapravka tanlanmagan. Yuqoridagi ro'yxatdan ⭐ bosing.",
+        "ru": "Избранных заправок пока нет. Нажмите ⭐ в списке выше, чтобы добавить.",
     },
     "share_ready": {
-        "uz": "📤 Tayyor! Bu xabarni istalgan chatga forward qil.",
-        "ru": "📤 Готово! Перешли это сообщение в любой чат.",
+        "uz": "📤 Tayyor! Bu xabarni istalgan chatga forward qiling.",
+        "ru": "📤 Готово! Перешлите это сообщение в любой чат.",
     },
     "share_text": {
         "uz": "⛽ <b>{name}</b>\n{status}{queue}{price}{age}\n\n🤖 @{bot_username}",
@@ -461,7 +469,7 @@ TEXTS = {
     },
     "favorite_notification": {
         "uz": (
-            "🔔 Sevimli zapravkangda gaz paydo bo'ldi!\n\n"
+            "🔔 Sevimli zapravkangizda gaz paydo bo'ldi!\n\n"
             "⛽ <b>{name}</b> — {status}"
         ),
         "ru": (
