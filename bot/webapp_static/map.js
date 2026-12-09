@@ -303,20 +303,28 @@
         if (i18n.festive) startSnow();
 
         map = L.map("map", { zoomControl: true }).setView(mapCenter(), 14);
-        // Esri "Light Gray Canvas" — светлая, минималистичная плитка без
-        // визуального шума (приглушённые подписи, нет ярких POI-иконок
-        // конкурентов), в отличие от "дефолтной" OSM-плитки. Светлый вариант
-        // (а не тёмный) выбран, чтобы не спорить с белыми карточками/
-        // топбаром остального интерфейса. CartoDB Positron была первым
-        // выбором, но её публичный raster-CDN (basemaps.cartocdn.com)
-        // проверкой оказался закрыт за API-ключ — Esri отдаёт тайлы свободно.
-        L.tileLayer(
-          "https://services.arcgisonline.com/arcgis/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
-          {
-            maxZoom: 16,
-            attribution: "&copy; Esri, HERE, Garmin, FAO, NOAA, USGS &copy; OpenStreetMap contributors",
-          }
-        ).addTo(map);
+
+        if (i18n.maptiler_key) {
+          // MapTiler (бесплатный тариф, свой API-ключ) — светлый минимали-
+          // стичный стиль на данных OSM, то есть с теми же подробными
+          // названиями улиц/махаллей, что и в обычном OSM, но без визуального
+          // шума дефолтной плитки.
+          L.tileLayer(
+            "https://api.maptiler.com/maps/basic-v2/{z}/{x}/{y}.png?key=" + i18n.maptiler_key,
+            { maxZoom: 20, attribution: "&copy; MapTiler &copy; OpenStreetMap contributors" }
+          ).addTo(map);
+        } else {
+          // Временный фоллбек, пока MAPTILER_KEY не задан (см. bot/config.py):
+          // пробовали светлый Esri "Light Gray Canvas" — выглядит чище, но
+          // для Ангрена у него почти нет подписанных улиц (данные HERE/Garmin
+          // слабо покрывают такие города). Обычная OSM-плитка менее
+          // "дорогая" на вид, зато показывает все названия как раньше —
+          // данные важнее стиля, пока нет ключа.
+          L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            maxZoom: 19,
+            attribution: "&copy; OpenStreetMap contributors",
+          }).addTo(map);
+        }
 
         renderAll();
         document.getElementById("loading").style.display = "none";

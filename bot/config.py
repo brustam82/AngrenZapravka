@@ -25,6 +25,12 @@ STATUSES = ("working", "closed", "queue", "low_fuel")
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "https://angrenzapravka.onrender.com")
 MAP_URL = f"{PUBLIC_BASE_URL}/map"
 
+# Ключ MapTiler (бесплатный тариф, cloud.maptiler.com) для красивых светлых
+# тайлов карты с полными названиями улиц (данные OSM) — см. bot/webapp_static/
+# map.js. Пока не задан, карта показывает обычные OSM-тайлы (с названиями,
+# но без минималистичного стиля) — см. комментарий в map.js.
+MAPTILER_KEY = os.getenv("MAPTILER_KEY", "")
+
 # Новогодний визуальный слой (приветствие бота + снег/градиент в Mini App) —
 # один переключатель, чтобы после праздников вернуть обычный вид без правок
 # кода: поменять переменную окружения на Render и сохранить (авто-редеплой).

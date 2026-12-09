@@ -17,7 +17,7 @@ import pathlib
 
 from aiohttp import web
 
-from bot.config import FESTIVE_MODE, STATUS_STALE_MINUTES
+from bot.config import FESTIVE_MODE, MAPTILER_KEY, STATUS_STALE_MINUTES
 from bot.database import get_all_stations
 from bot.i18n import (
     CONFIRMED_BADGE,
@@ -125,6 +125,7 @@ async def api_i18n(request: web.Request) -> web.Response:
             "lang_plain_names": LANG_PLAIN_NAMES,
             "stale_minutes": STATUS_STALE_MINUTES,
             "festive": FESTIVE_MODE,
+            "maptiler_key": MAPTILER_KEY,
         }
     )
 
