@@ -10,12 +10,63 @@
   }
 
   var STATUS_COLORS = {
-    working: "#2ecc71",
-    queue: "#f1c40f",
-    low_fuel: "#e67e22",
-    closed: "#e74c3c",
-    no_data: "#95a5a6",
+    working: "#22C55E",
+    queue: "#F59E0B",
+    low_fuel: "#F97316",
+    closed: "#EF4444",
+    no_data: "#94A3B8",
   };
+
+  // Mini App — единственное место интерфейса, использующее иконки вместо
+  // эмодзи (в самом боте эмодзи остаются — ограничение Telegram Bot API).
+  // Один набор — Lucide (lucide.dev), stroke-based, 24x24, без смешивания
+  // со сторонними стилями. Содержимое path/circle/rect скопировано из
+  // официального lucide-static без изменений.
+  var ICON_PATHS = {
+    // Статус "работает"
+    checkCircle2: '<circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/>',
+    // Статус "очередь" (в бейдже) / деталь "очередь" в карточке
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>',
+    // Статус "мало топлива"
+    alertTriangle: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+    // Статус "закрыта"
+    xCircle: '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
+    // Статус "нет данных"
+    circleDashed:
+      '<path d="M10.1 2.182a10 10 0 0 1 3.8 0"/><path d="M13.9 21.818a10 10 0 0 1-3.8 0"/><path d="M17.609 3.721a10 10 0 0 1 2.69 2.7"/><path d="M2.182 13.9a10 10 0 0 1 0-3.8"/><path d="M20.279 17.609a10 10 0 0 1-2.7 2.69"/><path d="M21.818 10.1a10 10 0 0 1 0 3.8"/><path d="M3.721 6.391a10 10 0 0 1 2.7-2.69"/><path d="M6.391 20.279a10 10 0 0 1-2.69-2.7"/>',
+    // Бейдж "подтверждено вторым водителем"
+    badgeCheck:
+      '<path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76"/><path d="m16 9-5.5 5.5L8 12"/>',
+    // Деталь "обновлено X назад"
+    clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+    // Деталь "цена"
+    banknote: '<rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/>',
+    // Адрес станции
+    mapPin: '<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>',
+    // Кнопка маршрута
+    navigation: '<path d="M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z"/>',
+    // Топливо (маркер станции + чипы фильтра)
+    fuel: '<path d="M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 4 0v-6.998a2 2 0 0 0-.59-1.42L18 5"/><path d="M14 21V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v16"/><path d="M2 21h13"/><path d="M3 9h11"/>',
+    // Чип фильтра "Все"
+    layoutGrid: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
+  };
+
+  var STATUS_ICON = {
+    working: "checkCircle2",
+    queue: "users",
+    low_fuel: "alertTriangle",
+    closed: "xCircle",
+    no_data: "circleDashed",
+  };
+
+  function icon(name) {
+    return (
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round">' +
+      ICON_PATHS[name] +
+      "</svg>"
+    );
+  }
 
   var STORAGE_KEY = "angren_zapravka_lang";
   var lang = localStorage.getItem(STORAGE_KEY) || "uz";
@@ -37,8 +88,8 @@
 
   function statusLabel(station) {
     var key = effectiveStatus(station);
-    if (key === "no_data") return i18n.status_no_data[lang];
-    return (i18n.status_labels[key] && i18n.status_labels[key][lang]) || i18n.status_no_data[lang];
+    if (key === "no_data") return i18n.status_plain_no_data[lang];
+    return (i18n.status_plain[key] && i18n.status_plain[key][lang]) || i18n.status_plain_no_data[lang];
   }
 
   function ageText(station) {
@@ -51,44 +102,68 @@
   }
 
   function popupHtml(station) {
-    var html = '<div class="popup-name">⛽ ' + escapeHtml(station.name) + "</div>";
-    html += '<div class="popup-line">' + statusLabel(station);
-    if (station.is_confirmed && !station.is_stale) {
-      html += ' <span class="popup-badge">' + i18n.confirmed_badge[lang] + "</span>";
-    }
+    var statusKey = effectiveStatus(station);
+
+    var html = '<div class="station-card">';
+    html += '<div class="station-card__head">';
+    html += '<h3 class="station-card__name">' + escapeHtml(station.name) + "</h3>";
+    html +=
+      '<span class="status-badge status-badge--' +
+      statusKey +
+      '">' +
+      icon(STATUS_ICON[statusKey]) +
+      statusLabel(station) +
+      "</span>";
     html += "</div>";
 
+    if (station.address) {
+      html +=
+        '<div class="station-card__address">' +
+        icon("mapPin") +
+        '<a target="_blank" rel="noopener" href="' +
+        routeLink(station.lat, station.lng) +
+        '">' +
+        escapeHtml(station.address) +
+        "</a></div>";
+    }
+
+    var metaRows = "";
+    if (station.is_confirmed && !station.is_stale) {
+      metaRows +=
+        '<div class="station-card__meta-row">' + icon("badgeCheck") + i18n.map_ui.map_confirmed_label[lang] + "</div>";
+    }
     var age = ageText(station);
     if (age) {
-      html += '<div class="popup-line">' + i18n.map_ui.map_updated_label[lang] + " " + age + "</div>";
+      metaRows += '<div class="station-card__meta-row">' + icon("clock") + age + "</div>";
     }
     if (station.queue_size && !station.is_stale) {
-      html +=
-        '<div class="popup-line">' +
-        i18n.map_ui.map_queue_label[lang] +
-        " " +
-        i18n.queue_labels[station.queue_size][lang] +
+      metaRows +=
+        '<div class="station-card__meta-row">' +
+        icon("users") +
+        i18n.queue_plain[station.queue_size][lang] +
         "</div>";
     }
     if (station.price && !station.is_stale) {
-      html +=
-        '<div class="popup-line">' +
-        i18n.map_ui.map_price_label[lang] +
-        " " +
+      metaRows +=
+        '<div class="station-card__meta-row">' +
+        icon("banknote") +
         formatPrice(station.price) +
         " " +
         i18n.map_ui.map_price_unit[lang] +
         "</div>";
     }
-    if (station.address) {
-      html += '<div class="popup-line">📍 ' + escapeHtml(station.address) + "</div>";
+    if (metaRows) {
+      html += '<div class="station-card__meta">' + metaRows + "</div>";
     }
+
     html +=
-      '<a class="popup-link" target="_blank" rel="noopener" href="' +
+      '<a class="station-card__route" target="_blank" rel="noopener" href="' +
       routeLink(station.lat, station.lng) +
       '">' +
+      icon("navigation") +
       i18n.map_ui.map_address_link[lang] +
       "</a>";
+    html += "</div>";
     return html;
   }
 
@@ -105,13 +180,13 @@
   }
 
   function fuelLabel(key) {
-    return i18n.fuel_labels[key][lang];
+    return i18n.fuel_plain[key][lang];
   }
 
   function renderTopbar() {
     document.getElementById("title").textContent = i18n.map_ui.map_title[lang];
-    document.getElementById("lang-toggle").textContent = i18n.lang_names[lang === "uz" ? "ru" : "uz"];
-    document.getElementById("station-count").textContent = "⛽ " + stations.length;
+    document.getElementById("lang-toggle").textContent = i18n.lang_plain_names[lang === "uz" ? "ru" : "uz"];
+    document.getElementById("station-count").innerHTML = icon("fuel") + stations.length;
   }
 
   function renderFuelFilter() {
@@ -120,7 +195,7 @@
 
     var allChip = document.createElement("div");
     allChip.className = "fuel-chip" + (activeFuel === "all" ? " active" : "");
-    allChip.textContent = i18n.map_ui.map_filter_all[lang];
+    allChip.innerHTML = icon("layoutGrid") + "<span>" + i18n.map_ui.map_filter_all[lang] + "</span>";
     allChip.onclick = function () {
       activeFuel = "all";
       renderFuelFilter();
@@ -128,10 +203,10 @@
     };
     container.appendChild(allChip);
 
-    Object.keys(i18n.fuel_labels).forEach(function (key) {
+    Object.keys(i18n.fuel_plain).forEach(function (key) {
       var chip = document.createElement("div");
       chip.className = "fuel-chip" + (activeFuel === key ? " active" : "");
-      chip.textContent = fuelLabel(key);
+      chip.innerHTML = icon("fuel") + "<span>" + fuelLabel(key) + "</span>";
       chip.onclick = function () {
         activeFuel = key;
         renderFuelFilter();
@@ -145,7 +220,7 @@
     var container = document.getElementById("legend");
     var rows = ["working", "queue", "low_fuel", "closed", "no_data"]
       .map(function (key) {
-        var label = key === "no_data" ? i18n.status_no_data[lang] : i18n.status_labels[key][lang];
+        var label = key === "no_data" ? i18n.status_plain_no_data[lang] : i18n.status_plain[key][lang];
         return (
           '<div class="legend-row"><span class="legend-dot" style="background:' +
           STATUS_COLORS[key] +
@@ -166,8 +241,9 @@
         color +
         '">' +
         (pulsing ? '<span class="pin-pulse" style="background:' + color + '"></span>' : "") +
+        icon("fuel") +
         "</div>",
-      iconSize: [20, 20],
+      iconSize: [28, 28],
     });
   }
 
@@ -227,10 +303,20 @@
         if (i18n.festive) startSnow();
 
         map = L.map("map", { zoomControl: true }).setView(mapCenter(), 14);
-        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-          maxZoom: 19,
-          attribution: "&copy; OpenStreetMap contributors",
-        }).addTo(map);
+        // Esri "Light Gray Canvas" — светлая, минималистичная плитка без
+        // визуального шума (приглушённые подписи, нет ярких POI-иконок
+        // конкурентов), в отличие от "дефолтной" OSM-плитки. Светлый вариант
+        // (а не тёмный) выбран, чтобы не спорить с белыми карточками/
+        // топбаром остального интерфейса. CartoDB Positron была первым
+        // выбором, но её публичный raster-CDN (basemaps.cartocdn.com)
+        // проверкой оказался закрыт за API-ключ — Esri отдаёт тайлы свободно.
+        L.tileLayer(
+          "https://services.arcgisonline.com/arcgis/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+          {
+            maxZoom: 16,
+            attribution: "&copy; Esri, HERE, Garmin, FAO, NOAA, USGS &copy; OpenStreetMap contributors",
+          }
+        ).addTo(map);
 
         renderAll();
         document.getElementById("loading").style.display = "none";

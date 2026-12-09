@@ -64,17 +64,45 @@ async def api_stations(request: web.Request) -> web.Response:
 # в JS, чтобы оставался один источник правды для переводов (см. докстринг
 # i18n.py про "тот же словарь можно будет отдавать напрямую в веб-интерфейс").
 MAP_UI_TEXTS = {
-    "map_title": {"uz": "⛽ Angren zapravkalari — xarita", "ru": "⛽ Заправки Ангрена — карта"},
+    "map_title": {"uz": "Angren zapravkalari — xarita", "ru": "Заправки Ангрена — карта"},
     "map_loading": {"uz": "Yuklanmoqda...", "ru": "Загрузка..."},
     "map_empty": {"uz": "Zapravkalar topilmadi.", "ru": "Заправки не найдены."},
     "map_updated_label": {"uz": "Yangilangan:", "ru": "Обновлено:"},
     "map_queue_label": {"uz": "Navbat:", "ru": "Очередь:"},
     "map_price_label": {"uz": "Narxi:", "ru": "Цена:"},
     "map_price_unit": {"uz": "so'm/litr", "ru": "сум/л"},
-    "map_address_link": {"uz": "📍 Yo'nalish", "ru": "📍 Маршрут"},
+    "map_address_link": {"uz": "Yo'nalish", "ru": "Маршрут"},
     "map_legend_title": {"uz": "Holat:", "ru": "Статус:"},
     "map_filter_all": {"uz": "Barchasi", "ru": "Все"},
+    "map_confirmed_label": {"uz": "Tasdiqlangan", "ru": "Подтверждено"},
 }
+
+# Mini App — единственное место, где эмодзи из bot/i18n.py (обязательные для
+# Telegram-карточек, см. ограничения Bot API) заменены на SVG-иконки Lucide
+# (map.js). Поэтому здесь продублированы "чистые" версии тех же подписей без
+# эмодзи-префикса — сам bot/i18n.py и тексты в боте не трогаются.
+STATUS_PLAIN_LABELS = {
+    "working": {"uz": "Ishlayapti", "ru": "Работает"},
+    "closed": {"uz": "Yopiq", "ru": "Закрыта"},
+    "queue": {"uz": "Navbat bor", "ru": "Очередь"},
+    "low_fuel": {"uz": "Yoqilg'i kam", "ru": "Мало топлива"},
+}
+
+STATUS_PLAIN_NO_DATA = {"uz": "Ma'lumot yo'q", "ru": "Нет данных"}
+
+QUEUE_PLAIN_LABELS = {
+    "no": {"uz": "Navbat yo'q", "ru": "Очереди нет"},
+    "small": {"uz": "Navbat kichik", "ru": "Очередь маленькая"},
+    "big": {"uz": "Navbat katta", "ru": "Очередь большая"},
+}
+
+FUEL_PLAIN_LABELS = {
+    "metan": {"uz": "Metan", "ru": "Метан"},
+    "propan": {"uz": "Propan", "ru": "Пропан"},
+    "ai92": {"uz": "Benzin", "ru": "Бензин"},
+}
+
+LANG_PLAIN_NAMES = {"uz": "O'zbekcha", "ru": "Русский"}
 
 
 async def api_i18n(request: web.Request) -> web.Response:
@@ -90,6 +118,11 @@ async def api_i18n(request: web.Request) -> web.Response:
             "updated_minutes_ago": TEXTS["updated_minutes_ago"],
             "updated_hours_ago": TEXTS["updated_hours_ago"],
             "map_ui": MAP_UI_TEXTS,
+            "status_plain": STATUS_PLAIN_LABELS,
+            "status_plain_no_data": STATUS_PLAIN_NO_DATA,
+            "queue_plain": QUEUE_PLAIN_LABELS,
+            "fuel_plain": FUEL_PLAIN_LABELS,
+            "lang_plain_names": LANG_PLAIN_NAMES,
             "stale_minutes": STATUS_STALE_MINUTES,
             "festive": FESTIVE_MODE,
         }
