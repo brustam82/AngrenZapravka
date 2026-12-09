@@ -27,12 +27,18 @@ def main_menu(lang: str) -> ReplyKeyboardMarkup:
 
 def more_menu(lang: str) -> InlineKeyboardMarkup:
     dest_lang = other_lang(lang)
+    # Два ряда по смыслу: "моё" (избранное, вклад) выше, "мета" (справка,
+    # язык) ниже — не больше 2 кнопок в ряду.
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text=btn("favorites", lang), callback_data="more:favorites")],
-            [InlineKeyboardButton(text=btn("how", lang), callback_data="more:how")],
-            [InlineKeyboardButton(text=btn("profile", lang), callback_data="more:profile")],
-            [InlineKeyboardButton(text=LANG_NAMES[dest_lang], callback_data="more:lang")],
+            [
+                InlineKeyboardButton(text=btn("favorites", lang), callback_data="more:favorites"),
+                InlineKeyboardButton(text=btn("profile", lang), callback_data="more:profile"),
+            ],
+            [
+                InlineKeyboardButton(text=btn("how", lang), callback_data="more:how"),
+                InlineKeyboardButton(text=LANG_NAMES[dest_lang], callback_data="more:lang"),
+            ],
         ]
     )
 
@@ -42,19 +48,23 @@ def map_open_keyboard(lang: str) -> InlineKeyboardMarkup:
 
     from bot.config import MAP_URL
 
+    # Оба варианта открытия карты равнозначны — один ряд, primary (внутри
+    # Telegram) слева.
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
                     text=btn("map_open_telegram", lang), web_app=WebAppInfo(url=MAP_URL)
-                )
+                ),
+                InlineKeyboardButton(text=btn("map_open_browser", lang), url=MAP_URL),
             ],
-            [InlineKeyboardButton(text=btn("map_open_browser", lang), url=MAP_URL)],
         ]
     )
 
 
 def location_request_keyboard(lang: str) -> ReplyKeyboardMarkup:
+    # Не объединяем в один ряд: основная reply-кнопка (геолокация) полноразмерная
+    # и первая, отмена — отдельным, визуально менее важным рядом ниже.
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text=btn("send_location", lang), request_location=True)],
@@ -86,22 +96,23 @@ def stations_list_keyboard(stations: list[Station], lang: str) -> InlineKeyboard
 
 
 def status_choice_keyboard(station_id: int, lang: str) -> InlineKeyboardMarkup:
-    rows = [
-        [
-            InlineKeyboardButton(
-                text=STATUS_LABELS[key][lang], callback_data=f"set_status:{station_id}:{key}"
-            )
-        ]
-        for key in STATUSES
-    ]
+    # STATUSES = (working, closed, queue, low_fuel) — пары по 2 в ряду:
+    # "крайности" (работает/закрыта) сверху, "нюансы" (очередь/мало топлива)
+    # снизу.
+    def _button(key: str) -> InlineKeyboardButton:
+        return InlineKeyboardButton(
+            text=STATUS_LABELS[key][lang], callback_data=f"set_status:{station_id}:{key}"
+        )
+
+    rows = [list(map(_button, STATUSES[i : i + 2])) for i in range(0, len(STATUSES), 2)]
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def fuel_type_keyboard(prefix: str, lang: str) -> InlineKeyboardMarkup:
-    rows = [
-        [InlineKeyboardButton(text=FUEL_LABELS[key][lang], callback_data=f"{prefix}:{key}")]
-        for key in FUEL_TYPES
-    ]
+    def _button(key: str) -> InlineKeyboardButton:
+        return InlineKeyboardButton(text=FUEL_LABELS[key][lang], callback_data=f"{prefix}:{key}")
+
+    rows = [list(map(_button, FUEL_TYPES[i : i + 2])) for i in range(0, len(FUEL_TYPES), 2)]
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -109,6 +120,8 @@ def station_actions_keyboard(station: Station, lang: str, is_fav: bool) -> Inlin
     from bot.geo import maps_route_link
 
     fav_label = btn("fav_remove", lang) if is_fav else btn("fav_add", lang)
+    # Ряд 1 — основные действия на карточке (избранное, маршрут). Ряд 2 —
+    # второстепенные (поделиться, спор) — не больше 2 кнопок в ряду.
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
@@ -118,8 +131,12 @@ def station_actions_keyboard(station: Station, lang: str, is_fav: bool) -> Inlin
                     url=maps_route_link(station.latitude, station.longitude),
                 ),
             ],
-            [InlineKeyboardButton(text=btn("share", lang), callback_data=f"share:{station.id}")],
-            [InlineKeyboardButton(text=btn("dispute", lang), callback_data=f"dispute:{station.id}")],
+            [
+                InlineKeyboardButton(text=btn("share", lang), callback_data=f"share:{station.id}"),
+                InlineKeyboardButton(
+                    text=btn("dispute", lang), callback_data=f"dispute:{station.id}"
+                ),
+            ],
         ]
     )
 
@@ -149,22 +166,24 @@ def favorites_toggle_keyboard(
 
 
 def queue_size_keyboard(station_id: int, status_key: str, lang: str) -> InlineKeyboardMarkup:
+    # "Нет"/"маленькая" — обычные, равнозначные варианты, в одном ряду.
+    # "Большая" (проблемный случай) и "пропустить" (отдельное по смыслу
+    # действие) — каждая на своём ряду, чтобы не путать их с обычным выбором.
+    def _button(key: str) -> InlineKeyboardButton:
+        return InlineKeyboardButton(
+            text=QUEUE_LABELS[key][lang],
+            callback_data=f"queue_pick:{station_id}:{status_key}:{key}",
+        )
+
     rows = [
-        [
-            InlineKeyboardButton(
-                text=QUEUE_LABELS[key][lang],
-                callback_data=f"queue_pick:{station_id}:{status_key}:{key}",
-            )
-        ]
-        for key in ("no", "small", "big")
-    ]
-    rows.append(
+        [_button("no"), _button("small")],
+        [_button("big")],
         [
             InlineKeyboardButton(
                 text=btn("skip", lang), callback_data=f"queue_pick:{station_id}:{status_key}:skip"
             )
-        ]
-    )
+        ],
+    ]
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -211,12 +230,18 @@ def admin_stations_keyboard(stations: list[Station], lang: str, prefix: str) -> 
 
 
 def admin_field_keyboard(station_id: int, lang: str) -> InlineKeyboardMarkup:
+    # Обычные поля правки — парами по 2 в ряду. Удаление — разрушительное
+    # действие, намеренно на отдельном ряду, не рядом с обычной правкой.
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text=btn("edit_name", lang), callback_data=f"admin_field:name:{station_id}")],
-            [InlineKeyboardButton(text=btn("edit_address", lang), callback_data=f"admin_field:address:{station_id}")],
-            [InlineKeyboardButton(text=btn("edit_fuel", lang), callback_data=f"admin_field:fuel:{station_id}")],
-            [InlineKeyboardButton(text=btn("edit_location", lang), callback_data=f"admin_field:location:{station_id}")],
+            [
+                InlineKeyboardButton(text=btn("edit_name", lang), callback_data=f"admin_field:name:{station_id}"),
+                InlineKeyboardButton(text=btn("edit_address", lang), callback_data=f"admin_field:address:{station_id}"),
+            ],
+            [
+                InlineKeyboardButton(text=btn("edit_fuel", lang), callback_data=f"admin_field:fuel:{station_id}"),
+                InlineKeyboardButton(text=btn("edit_location", lang), callback_data=f"admin_field:location:{station_id}"),
+            ],
             [InlineKeyboardButton(text=btn("edit_delete", lang), callback_data=f"admin_delete_pick:{station_id}")],
         ]
     )
@@ -235,6 +260,8 @@ def admin_fuel_keyboard(station_id: int, lang: str) -> InlineKeyboardMarkup:
 
 
 def admin_delete_confirm_keyboard(station_id: int, lang: str) -> InlineKeyboardMarkup:
+    # Намеренно не в один ряд: разрушительное подтверждение не должно стоять
+    # рядом с отменой, чтобы случайный тап не попал не туда.
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text=btn("confirm_delete", lang), callback_data=f"admin_delete_confirm:{station_id}")],
