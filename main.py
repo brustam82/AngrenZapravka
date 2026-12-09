@@ -14,16 +14,16 @@ from bot.database import init_db, seed_if_empty
 from bot.handlers import get_main_router
 from bot.middlewares import LanguageMiddleware
 from bot.seed_data import SEED_STATIONS
+from bot.webapp import build_web_app
 
 # Render Free Web Service требует открытый HTTP-порт, иначе деплой считается
 # неудавшимся, и не "засыпает" сервис, пока на этот порт приходят запросы.
-# Health-check сервер ничего не делает, кроме как отвечает 200 OK — для этого
-# используется внешний пингер (например, UptimeRobot), бьющий по "/" каждые
-# несколько минут, чтобы сервис не уходил в сон.
-async def run_health_server() -> None:
+# То же приложение, помимо простого "ok" на "/" для внешнего пингера
+# (UptimeRobot и т.п.), отдаёт страницу с картой заправок (/map) и её API —
+# см. bot/webapp.py.
+async def run_web_server() -> None:
     port = int(os.getenv("PORT", "10000"))
-    app = web.Application()
-    app.router.add_get("/", lambda request: web.Response(text="ok"))
+    app = build_web_app()
     runner = web.AppRunner(app)
     await runner.setup()
     site = web.TCPSite(runner, host="0.0.0.0", port=port)
@@ -71,7 +71,7 @@ async def run_bot() -> None:
 
 async def main() -> None:
     logging.basicConfig(level=logging.INFO)
-    await asyncio.gather(run_health_server(), run_bot())
+    await asyncio.gather(run_web_server(), run_bot())
 
 
 if __name__ == "__main__":

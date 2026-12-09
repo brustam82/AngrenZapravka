@@ -5,7 +5,7 @@ from aiogram.types import CallbackQuery, Message
 
 from bot.database import get_user_marks_count, set_user_language
 from bot.i18n import get_title, is_button, next_title_threshold, other_lang, t
-from bot.keyboards import main_menu, more_menu
+from bot.keyboards import main_menu, map_open_keyboard, more_menu
 
 router = Router()
 
@@ -54,6 +54,12 @@ async def cmd_profile(message: Message, state: FSMContext, lang: str) -> None:
 async def open_more_menu(message: Message, state: FSMContext, lang: str) -> None:
     await state.clear()
     await message.answer(t("more_menu_title", lang), reply_markup=more_menu(lang))
+
+
+@router.callback_query(F.data == "more:map")
+async def more_map(callback: CallbackQuery, lang: str) -> None:
+    await callback.message.edit_text(t("map_menu_text", lang), reply_markup=map_open_keyboard(lang))
+    await callback.answer()
 
 
 @router.callback_query(F.data == "more:how")

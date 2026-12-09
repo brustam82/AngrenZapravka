@@ -16,6 +16,11 @@ NEAREST_RESULTS_LIMIT = 3
 FUEL_TYPES = ("metan", "propan", "ai92")
 STATUSES = ("working", "closed", "queue", "low_fuel")
 
+# Публичный адрес сервиса — используется для ссылки на карту (Telegram
+# Mini App и обычная веб-страница открывают один и тот же URL).
+PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "https://angrenzapravka.onrender.com")
+MAP_URL = f"{PUBLIC_BASE_URL}/map"
+
 # Telegram user_id администраторов, которым доступны /edit и /delete для
 # исправления неточностей в списке заправок (через запятую в ADMIN_IDS).
 ADMIN_IDS = {

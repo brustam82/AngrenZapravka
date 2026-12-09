@@ -28,10 +28,28 @@ def more_menu(lang: str) -> InlineKeyboardMarkup:
     dest_lang = other_lang(lang)
     return InlineKeyboardMarkup(
         inline_keyboard=[
+            [InlineKeyboardButton(text=btn("map", lang), callback_data="more:map")],
             [InlineKeyboardButton(text=btn("favorites", lang), callback_data="more:favorites")],
             [InlineKeyboardButton(text=btn("how", lang), callback_data="more:how")],
             [InlineKeyboardButton(text=btn("profile", lang), callback_data="more:profile")],
             [InlineKeyboardButton(text=LANG_NAMES[dest_lang], callback_data="more:lang")],
+        ]
+    )
+
+
+def map_open_keyboard(lang: str) -> InlineKeyboardMarkup:
+    from aiogram.types import WebAppInfo
+
+    from bot.config import MAP_URL
+
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=btn("map_open_telegram", lang), web_app=WebAppInfo(url=MAP_URL)
+                )
+            ],
+            [InlineKeyboardButton(text=btn("map_open_browser", lang), url=MAP_URL)],
         ]
     )
 

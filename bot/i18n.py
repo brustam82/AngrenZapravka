@@ -35,6 +35,9 @@ BUTTONS = {
     "share": {"uz": "📤 Ulashish", "ru": "📤 Поделиться"},
     "favorites": {"uz": "⭐ Sevimlilar", "ru": "⭐ Избранное"},
     "skip": {"uz": "➡️ O'tkazib yuborish", "ru": "➡️ Пропустить"},
+    "map": {"uz": "🗺 Xarita", "ru": "🗺 Карта"},
+    "map_open_telegram": {"uz": "📱 Telegram ichida ochish", "ru": "📱 Открыть в Telegram"},
+    "map_open_browser": {"uz": "🌐 Brauzerda ochish", "ru": "🌐 Открыть в браузере"},
     "edit_name": {"uz": "✏️ Nomi", "ru": "✏️ Название"},
     "edit_address": {"uz": "📍 Manzili", "ru": "📍 Адрес"},
     "edit_fuel": {"uz": "⛽ Yoqilg'i turi", "ru": "⛽ Тип топлива"},
@@ -445,6 +448,16 @@ TEXTS = {
     "share_text": {
         "uz": "⛽ <b>{name}</b>\n{status}{queue}{price}{age}\n\n🤖 @{bot_username}",
         "ru": "⛽ <b>{name}</b>\n{status}{queue}{price}{age}\n\n🤖 @{bot_username}",
+    },
+    "map_menu_text": {
+        "uz": (
+            "🗺 Barcha zapravkalar xaritada — holat, navbat, narx va manzil "
+            "bir joyda. Qanday ochamiz?"
+        ),
+        "ru": (
+            "🗺 Все заправки на карте — статус, очередь, цена и адрес в "
+            "одном месте. Как открыть?"
+        ),
     },
     "favorite_notification": {
         "uz": (

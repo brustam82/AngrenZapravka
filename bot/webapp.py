@@ -1,0 +1,110 @@
+"""
+Веб-слой: HTTP API + статическая страница с картой заправок.
+
+Работает в том же aiohttp-приложении, что и health-check для Render (один
+открытый порт, см. main.py) — путь "/" остаётся простым "ok" для пингера
+(UptimeRobot и т.п.), карта и API висят на отдельных путях.
+
+Страница "/map" — одна и та же что для Telegram Mini App (кнопка с
+web_app в боте), что и для обычного браузера: Telegram WebApp SDK
+подключается безусловно и просто ничего не делает вне Telegram.
+"""
+
+from __future__ import annotations
+
+import datetime
+import pathlib
+
+from aiohttp import web
+
+from bot.config import STATUS_STALE_MINUTES
+from bot.database import get_all_stations
+from bot.i18n import (
+    CONFIRMED_BADGE,
+    FUEL_LABELS,
+    LANG_NAMES,
+    QUEUE_LABELS,
+    STATUS_LABELS,
+    STATUS_NO_DATA,
+    TEXTS,
+)
+
+STATIC_DIR = pathlib.Path(__file__).parent / "webapp_static"
+
+
+def _station_to_json(station) -> dict:
+    minutes_ago = None
+    if station.status_updated_at:
+        updated = datetime.datetime.fromisoformat(station.status_updated_at)
+        minutes_ago = int((datetime.datetime.utcnow() - updated).total_seconds() // 60)
+
+    return {
+        "id": station.id,
+        "name": station.name,
+        "fuel_type": station.fuel_type,
+        "address": station.address,
+        "lat": station.latitude,
+        "lng": station.longitude,
+        "status": station.status,
+        "is_stale": station.is_stale(),
+        "is_confirmed": station.is_confirmed(),
+        "queue_size": station.queue_size,
+        "price": station.price,
+        "minutes_ago": minutes_ago,
+    }
+
+
+async def api_stations(request: web.Request) -> web.Response:
+    stations = await get_all_stations()
+    return web.json_response([_station_to_json(s) for s in stations])
+
+
+# Тексты, которые нужны странице с картой и не являются отдельным ключом
+# в TEXTS (легенда, заголовки) — специально сведены сюда, а не продублированы
+# в JS, чтобы оставался один источник правды для переводов (см. докстринг
+# i18n.py про "тот же словарь можно будет отдавать напрямую в веб-интерфейс").
+MAP_UI_TEXTS = {
+    "map_title": {"uz": "⛽ Angren zapravkalari — xarita", "ru": "⛽ Заправки Ангрена — карта"},
+    "map_loading": {"uz": "Yuklanmoqda...", "ru": "Загрузка..."},
+    "map_empty": {"uz": "Zapravkalar topilmadi.", "ru": "Заправки не найдены."},
+    "map_updated_label": {"uz": "Yangilangan:", "ru": "Обновлено:"},
+    "map_queue_label": {"uz": "Navbat:", "ru": "Очередь:"},
+    "map_price_label": {"uz": "Narxi:", "ru": "Цена:"},
+    "map_price_unit": {"uz": "so'm/litr", "ru": "сум/л"},
+    "map_address_link": {"uz": "📍 Yo'nalish", "ru": "📍 Маршрут"},
+    "map_legend_title": {"uz": "Holat:", "ru": "Статус:"},
+    "map_filter_all": {"uz": "Barchasi", "ru": "Все"},
+}
+
+
+async def api_i18n(request: web.Request) -> web.Response:
+    return web.json_response(
+        {
+            "fuel_labels": FUEL_LABELS,
+            "status_labels": STATUS_LABELS,
+            "status_no_data": STATUS_NO_DATA,
+            "queue_labels": QUEUE_LABELS,
+            "confirmed_badge": CONFIRMED_BADGE,
+            "lang_names": LANG_NAMES,
+            "updated_just_now": TEXTS["updated_just_now"],
+            "updated_minutes_ago": TEXTS["updated_minutes_ago"],
+            "updated_hours_ago": TEXTS["updated_hours_ago"],
+            "map_ui": MAP_UI_TEXTS,
+            "stale_minutes": STATUS_STALE_MINUTES,
+        }
+    )
+
+
+async def map_page(request: web.Request) -> web.Response:
+    html_path = STATIC_DIR / "index.html"
+    return web.Response(text=html_path.read_text(encoding="utf-8"), content_type="text/html")
+
+
+def build_web_app() -> web.Application:
+    app = web.Application()
+    app.router.add_get("/", lambda request: web.Response(text="ok"))
+    app.router.add_get("/map", map_page)
+    app.router.add_get("/api/stations", api_stations)
+    app.router.add_get("/api/i18n", api_i18n)
+    app.router.add_static("/static/", path=STATIC_DIR, name="static")
+    return app
