@@ -15,12 +15,15 @@
   --accent: #2563EB;
   --accent-dark: #1D4ED8;
 
-  /* Статусы — согласованные (не "чистые") оттенки одной насыщенности,
-     используются для маркеров на карте (векторные, без текста поверх). */
-  --status-working: #22C55E;
-  --status-queue: #F59E0B;
+  /* Статусы — 5 намеренно ДАЛЁКИХ друг от друга оттенков (см. STATUS_COLORS
+     в map.js — должны совпадать 1:1, это одна и та же палитра для пинов,
+     бейджей в карточке и легенды). "queue" был янтарным (#F59E0B) —
+     визуально почти не отличался от "low_fuel" (#F97316); заменён на
+     фиолетовый, единственный такой в палитре. */
+  --status-working: #16A34A;
+  --status-queue: #7C3AED;
   --status-low_fuel: #F97316;
-  --status-closed: #EF4444;
+  --status-closed: #DC2626;
   --status-no_data: #94A3B8;
 
   /* Пары "светлый фон + тёмный текст" для статус-бейджей в карточке —
@@ -28,7 +31,7 @@
      контраст заведомо выше 4.5:1 (используется связка dark-on-light, а
      не сам статусный цвет как фон под текст). */
   --status-working-bg: #DCFCE7;   --status-working-text: #15803D;
-  --status-queue-bg: #FEF3C7;     --status-queue-text: #92400E;
+  --status-queue-bg: #EDE9FE;     --status-queue-text: #5B21B6;
   --status-low_fuel-bg: #FFEDD5;  --status-low_fuel-text: #9A3412;
   --status-closed-bg: #FEE2E2;    --status-closed-text: #B91C1C;
   --status-no_data-bg: #F1F5F9;   --status-no_data-text: #475569;
@@ -183,12 +186,13 @@ body.festive .fuel-chip.active {
 }
 
 .tag-pill {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 2px;
   height: 18px;
   padding: 0 5px;
-  margin: 0 1px;
+  margin: 0 3px;
   border-radius: 999px;
   color: #fff;
   font-size: 10px;
@@ -201,6 +205,47 @@ body.festive .fuel-chip.active {
 .tag-pill svg {
   width: 10px;
   height: 10px;
+}
+
+/* "Было известно, но устарело" (см. pillStatusInfo в map.js) — показываем
+   поблёкшую версию ПОСЛЕДНЕГО известного статуса вместо безликого серого:
+   это и есть ненавязчивый сигнал свежести данных. Приглушаем именно через
+   прозрачность (а не отдельную иконку/текст), чтобы не добавлять лишний
+   визуальный элемент на и так компактную пилюлю. */
+.tag-pill--faded {
+  opacity: .55;
+}
+
+/* Угловые акценты — "главные показатели без клика" (очередь, подтверждение
+   вторым водителем), которых пользователь явно попросил, но без текста и
+   без отдельных иконок: просто два маленьких цветных индикатора по углам
+   пилюли, с белой обводкой, чтобы не сливаться с фоном пилюли любого цвета. */
+.tag-pill__badge {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .35);
+}
+
+.tag-pill__badge--confirmed {
+  top: -3px;
+  right: -3px;
+  background: #16A34A; /* тот же зелёный, что и "работает" — язык "всё ок" */
+}
+
+.tag-pill__badge--queue-small {
+  bottom: -3px;
+  right: -3px;
+  background: #FACC15; /* светлее/желтее основной палитры статусов — здесь
+                           это НЕ статус, а отдельная ось "размер очереди" */
+}
+
+.tag-pill__badge--queue-big {
+  bottom: -3px;
+  right: -3px;
+  background: #B91C1C;
 }
 
 /* У metan/propan/одномарочного бензина марка и так ясна из фильтра —

@@ -9,11 +9,20 @@
     window.Telegram.WebApp.expand();
   }
 
+  // Палитра статуса — 5 намеренно далёких друг от друга оттенков (не
+  // соседних по цветовому кругу), подобранных вместе с иконками (которые
+  // всегда разные) как ВТОРОЙ, независимый от цвета канал считывания.
+  // "queue" раньше был янтарным (#F59E0B) — визуально почти не отличался
+  // от "low_fuel" (#F97316): оба оранжево-жёлтые, 14° по цветовому кругу
+  // (см. скриншот легенды с двумя одинаковыми на вид точками). Заменён на
+  // фиолетовый — единственный такой в палитре, дальше всего от тёплой
+  // red/orange-группы. Остальные 4 уже разнесены достаточно (зелёный/
+  // оранжевый/красный/нейтрально-серый) и оставлены как есть.
   var STATUS_COLORS = {
-    working: "#22C55E",
-    queue: "#F59E0B",
+    working: "#16A34A",
+    queue: "#7C3AED",
     low_fuel: "#F97316",
-    closed: "#EF4444",
+    closed: "#DC2626",
     no_data: "#94A3B8",
   };
 
@@ -359,29 +368,68 @@
     });
   }
 
+  // Данные для одной пилюли: какой статус красить и показывать ли "поблёкший"
+  // вид. "Никогда не было данных" (unknown) — обычный плоский серый, как
+  // раньше. "Было известно, но устарело" (is_stale) — НЕ плоский серый, а
+  // поблёкшая версия ПОСЛЕДНЕГО известного статуса: это и есть явный сигнал
+  // свежести данных, который попросил пользователь — "была зелёной, но
+  // давно" читается иначе и полезнее, чем безликое "нет данных".
+  function pillStatusInfo(row) {
+    if (row.status === "unknown") return { key: "no_data", faded: false };
+    if (row.is_stale) return { key: row.status, faded: true };
+    return { key: row.status, faded: false };
+  }
+
+  // Две маленькие угловые метки поверх пилюли — ТОЛЬКО по свежим данным
+  // (как и в полной карточке, see stationMetaHtml): "подтверждено вторым
+  // водителем" (галочка сверху) и "очередь" (точка снизу, цвет — тяжесть
+  // очереди). Это и есть "главные показатели без клика", которые выбрал
+  // пользователь, помимо самого статуса — здесь они не текст, а просто
+  // два маленьких акцента, чтобы пилюля не превращалась в мини-карточку.
+  function pillBadgesHtml(row) {
+    var badges = "";
+    if (row.is_confirmed && !row.is_stale) {
+      badges += '<span class="tag-pill__badge tag-pill__badge--confirmed"></span>';
+    }
+    if (row.queue_size && row.queue_size !== "no" && !row.is_stale) {
+      badges +=
+        '<span class="tag-pill__badge tag-pill__badge--queue-' + row.queue_size + '"></span>';
+    }
+    return badges;
+  }
+
   // Содержимое постоянной подписи под меткой — ЗАДАЧА 1: видно сразу, без
-  // клика. Один компактный пилл на статус/марку (только цвет + иконка,
-  // без текста, кроме двух цифр марки у бензина) — так одномарочная и
-  // двухмарочная бензиновая станция выглядят по-разному уже на этом уровне,
-  // не открывая карточку.
+  // клика. Один компактный пилл на статус/марку (цвет + иконка + 2 угловых
+  // акцента + для бензина — цифра марки) — так одномарочная и двухмарочная
+  // бензиновая станция выглядят по-разному уже на этом уровне, не открывая
+  // карточку.
   function tagHtml(group) {
     if (group.category === "benzin") {
       return group.rows
         .map(function (row) {
-          var key = effectiveStatus(row);
+          var info = pillStatusInfo(row);
           return (
-            '<span class="tag-pill" style="background:' +
-            STATUS_COLORS[key] +
+            '<span class="tag-pill' + (info.faded ? " tag-pill--faded" : "") + '" style="background:' +
+            STATUS_COLORS[info.key] +
             '">' +
             GRADE_SHORT[row.fuel_type] +
-            icon(STATUS_ICON[key]) +
+            icon(STATUS_ICON[info.key]) +
+            pillBadgesHtml(row) +
             "</span>"
           );
         })
         .join("");
     }
-    var key = effectiveStatus(group.rows[0]);
-    return '<span class="tag-pill tag-pill--plain" style="background:' + STATUS_COLORS[key] + '">' + icon(STATUS_ICON[key]) + "</span>";
+    var row = group.rows[0];
+    var info = pillStatusInfo(row);
+    return (
+      '<span class="tag-pill tag-pill--plain' + (info.faded ? " tag-pill--faded" : "") + '" style="background:' +
+      STATUS_COLORS[info.key] +
+      '">' +
+      icon(STATUS_ICON[info.key]) +
+      pillBadgesHtml(row) +
+      "</span>"
+    );
   }
 
   function renderMarkers() {
