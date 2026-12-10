@@ -606,16 +606,19 @@ body.festive #festive-art {
   }
 }
 
-/* ===== Погода в Ангрене — узкая колонка СПРАВА (.weather-panel), не на
-   всю ширину topbar: слева от неё — объявления (.announce, см. выше),
-   которым нужно основное место. См. renderWeather() в map.js. Не завязана
-   на festive: это практическая информация для водителя (риск гололёда,
-   температура), а не праздничное украшение, поэтому видна круглый год, не
-   только пока включён body.festive. ===== */
+/* ===== Погода в Ангрене — колонка СПРАВА (.weather-panel) на половину
+   topbar: слева от неё — объявления (.announce, см. выше). Ширина в % (не
+   px), чтобы на узком экране телефона прогноз оставался хорошо читаемым
+   примерно половиной ширины, а не превращался в фиксированную полоску.
+   См. renderWeather() в map.js. Не завязана на festive: это практическая
+   информация для водителя (риск гололёда, температура), а не
+   праздничное украшение, поэтому видна круглый год, не только пока
+   включён body.festive. ===== */
 
 .weather-panel {
-  width: 240px;
-  flex-shrink: 0;
+  width: 50%;
+  flex: 0 0 auto;
+  box-sizing: border-box;
 }
 
 .weather-panel__top {
@@ -629,8 +632,8 @@ body.festive #festive-art {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   background: rgba(255, 255, 255, .16);
   color: #fff;
@@ -638,12 +641,12 @@ body.festive #festive-art {
 }
 
 .weather-dial svg {
-  width: 15px;
-  height: 15px;
+  width: 17px;
+  height: 17px;
 }
 
 .weather-dial__t {
-  font-size: 9px;
+  font-size: 9.5px;
   font-weight: 600;
   margin-top: 1px;
   font-variant-numeric: tabular-nums;
@@ -653,12 +656,12 @@ body.festive #festive-art {
 .weather-warn {
   display: none;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   background: rgba(220, 120, 40, .92);
   border-radius: 8px;
-  padding: 5px 7px;
+  padding: 6px 9px;
   color: #fff;
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 500;
   line-height: 1.25;
   flex: 1;
@@ -666,14 +669,14 @@ body.festive #festive-art {
 }
 
 .weather-warn svg {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
   flex-shrink: 0;
 }
 
 .weather-days {
   display: flex;
-  gap: 4px;
+  gap: 5px;
   margin-top: 8px;
 }
 
@@ -681,33 +684,34 @@ body.festive #festive-art {
   flex: 1;
   background: rgba(255, 255, 255, .14);
   border-radius: 8px;
-  padding: 4px 1px 5px;
+  padding: 5px 2px 6px;
   text-align: center;
   color: #fff;
 }
 
 .weather-day__wd {
-  font-size: 8.5px;
+  font-size: 9.5px;
   font-weight: 600;
   opacity: .95;
 }
 
 .weather-day__date {
-  font-size: 7.5px;
+  font-size: 8px;
   opacity: .7;
   margin-top: 1px;
 }
 
 .weather-day svg {
-  width: 13px;
-  height: 13px;
-  margin: 2px auto;
+  width: 15px;
+  height: 15px;
+  margin: 3px auto;
   display: block;
 }
 
 .weather-day__t {
-  font-size: 9px;
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .weather-day__t b {
