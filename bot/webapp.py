@@ -18,7 +18,7 @@ import pathlib
 from aiohttp import web
 
 from bot.config import FESTIVE_MODE, MAPTILER_KEY, STATUS_STALE_MINUTES
-from bot.database import get_all_stations
+from bot.database import get_all_stations, get_announcement
 from bot.i18n import (
     CONFIRMED_BADGE,
     FUEL_LABELS,
@@ -111,8 +111,10 @@ LANG_PLAIN_NAMES = {"uz": "O'zbekcha", "ru": "Русский"}
 
 
 async def api_i18n(request: web.Request) -> web.Response:
+    announce = await get_announcement()
     return web.json_response(
         {
+            "announce": announce,
             "fuel_labels": FUEL_LABELS,
             "status_labels": STATUS_LABELS,
             "status_no_data": STATUS_NO_DATA,

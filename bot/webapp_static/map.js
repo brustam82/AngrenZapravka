@@ -58,6 +58,16 @@
     fuel: '<path d="M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 4 0v-6.998a2 2 0 0 0-.59-1.42L18 5"/><path d="M14 21V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v16"/><path d="M2 21h13"/><path d="M3 9h11"/>',
     // Чип фильтра "Все"
     layoutGrid: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
+    // Погода: ясно
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+    // Погода: переменная облачность
+    cloudSun: '<path d="M12 2v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="M20 12h2"/><path d="m19.07 4.93-1.41 1.41"/><path d="M15.947 12.65a4 4 0 0 0-5.925-4.128"/><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"/>',
+    // Погода: пасмурно
+    cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h.79a4.5 4.5 0 1 1 0 9Z"/>',
+    // Погода: дождь
+    cloudRain: '<path d="M4 14.9A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M16 14v6"/><path d="M8 14v6"/><path d="M12 16v6"/>',
+    // Погода: снег
+    cloudSnow: '<path d="M4 14.9A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M8 15h.01"/><path d="M8 19h.01"/><path d="M12 17h.01"/><path d="M12 21h.01"/><path d="M16 15h.01"/><path d="M16 19h.01"/>',
   };
 
   var STATUS_ICON = {
@@ -274,6 +284,130 @@
       (i18n.festive ? "❄️ " : "") + i18n.map_ui.map_title[lang];
     document.getElementById("lang-toggle").textContent = i18n.lang_plain_names[lang === "uz" ? "ru" : "uz"];
     document.getElementById("station-count").innerHTML = icon("fuel") + stations.length;
+  }
+
+  // ===== Объявления (топбар, слева от погоды) =====
+  // Один общий слот на двух языках, управляется админом через /announce и
+  // /announce_clear (см. bot/handlers/admin.py) — не правкой кода. Блок
+  // скрыт целиком, если для текущего языка текст не задан.
+  function renderAnnounce() {
+    var el = document.getElementById("announce");
+    var text = (i18n.announce && i18n.announce[lang]) || "";
+    if (text) {
+      el.textContent = "📢 " + text;
+      el.style.display = "flex";
+    } else {
+      el.textContent = "";
+      el.style.display = "none";
+    }
+  }
+
+  // ===== Погода в Ангрене (топбар) =====
+  // ПРОТОТИП: данные ниже — фиксированный мок (не Open-Meteo), ждёт
+  // подтверждения выбранного макета (циферблат + предупреждение о
+  // гололёде + 5 дней день/ночь) перед тем, как заводить реальный запрос
+  // к /api/weather. Верстка/иконки/логика уже боевые.
+  var WEATHER_ICON = {
+    clear: "sun",
+    partly: "cloudSun",
+    cloudy: "cloud",
+    rain: "cloudRain",
+    snow: "cloudSnow",
+  };
+
+  var WEEKDAY_SHORT = {
+    uz: ["Yak", "Dush", "Sesh", "Chor", "Pay", "Jum", "Shan"],
+    ru: ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"],
+  };
+
+  var MONTH_SHORT = {
+    uz: ["yan", "fev", "mar", "apr", "may", "iyun", "iyul", "avg", "sen", "okt", "noy", "dek"],
+    ru: ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"],
+  };
+
+  function mockWeatherDays() {
+    var conditions = ["snow", "cloudy", "rain", "partly", "clear"];
+    var dayTemps = [-2, 0, 1, 3, 4];
+    var nightTemps = [-6, -4, -1, 0, 1];
+    var today = new Date();
+    var days = [];
+    for (var i = 0; i < 5; i++) {
+      var d = new Date(today);
+      d.setDate(today.getDate() + i);
+      days.push({
+        weekday: WEEKDAY_SHORT[lang][d.getDay()],
+        date: d.getDate() + " " + MONTH_SHORT[lang][d.getMonth()],
+        condition: conditions[i],
+        day: dayTemps[i],
+        night: nightTemps[i],
+      });
+    }
+    return days;
+  }
+
+  function renderWeather() {
+    var days = mockWeatherDays();
+    var today = days[0];
+
+    document.getElementById("weather-dial").innerHTML =
+      icon(WEATHER_ICON[today.condition]) +
+      '<div class="weather-dial__t">↑' + today.day + "° ↓" + today.night + "°</div>";
+
+    // Риск гололёда: ночная температура около/ниже нуля при осадках
+    // (снег/дождь) хотя бы в один из 5 дней — предупреждение общее для
+    // всей ленты, не привязано к конкретному дню (вариант "сегодня vs
+    // когда-то на неделе" меньше путает водителя, чем бейдж на одной
+    // карточке из пяти).
+    var icyRisk = days.some(function (d) {
+      return d.night <= 0 && (d.condition === "snow" || d.condition === "rain");
+    });
+    var warnEl = document.getElementById("weather-warn");
+    if (icyRisk) {
+      warnEl.style.display = "flex";
+      warnEl.innerHTML =
+        icon("alertTriangle") +
+        "<span>" +
+        (lang === "uz"
+          ? "Tungi gololyod xavfi — yo'lda ehtiyot bo'ling"
+          : "Риск гололёда ночью — осторожнее на дороге") +
+        "</span>";
+    } else {
+      warnEl.style.display = "none";
+    }
+
+    document.getElementById("weather-days").innerHTML = days
+      .map(function (d, i) {
+        return (
+          '<div class="weather-day">' +
+          '<div class="weather-day__wd">' +
+          (i === 0 ? (lang === "uz" ? "Bugun" : "Сегодня") : d.weekday) +
+          "</div>" +
+          '<div class="weather-day__date">' +
+          d.date +
+          "</div>" +
+          icon(WEATHER_ICON[d.condition]) +
+          '<div class="weather-day__t"><b>' +
+          d.day +
+          "°</b> / " +
+          d.night +
+          "°</div>" +
+          "</div>"
+        );
+      })
+      .join("");
+  }
+
+  // #map — position:absolute с top, который зависит от фактической высоты
+  // topbar+fuel-filter (блок погоды меняет эту высоту) — вместо константы
+  // в CSS, которая была верна только пока в topbar была одна строка.
+  function syncMapOffset() {
+    var header = document.getElementById("topbar").offsetHeight + document.getElementById("fuel-filter").offsetHeight;
+    document.getElementById("map").style.top = header + "px";
+    // Leaflet кеширует размер контейнера на момент L.map(...)/последнего
+    // invalidateSize() — после того, как мы меняем top (а значит, и высоту
+    // контейнера), карту нужно явно попросить пересчитать размер, иначе
+    // тайлы не дорисуются по новой границе.
+    if (map) map.invalidateSize();
   }
 
   // Верхний фильтр — всегда ровно 4 категории (Все/Метан/Пропан/Бензин),
@@ -504,9 +638,12 @@
 
   function renderAll() {
     renderTopbar();
+    renderAnnounce();
+    renderWeather();
     renderFuelFilter();
     renderLegend();
     renderMarkers();
+    syncMapOffset();
   }
 
   function mapCenter() {
@@ -632,6 +769,13 @@
     localStorage.setItem(STORAGE_KEY, lang);
     if (i18n) renderAll();
   };
+
+  // Блок погоды может перенести слова/иконки на другую строку при смене
+  // ширины окна (поворот телефона и т.п.) — высота topbar меняется, карту
+  // нужно подвинуть/пересчитать заново.
+  window.addEventListener("resize", function () {
+    if (i18n) syncMapOffset();
+  });
 
   init();
 })();

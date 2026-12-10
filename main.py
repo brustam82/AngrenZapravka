@@ -61,6 +61,8 @@ async def run_bot() -> None:
     admin_commands = [
         BotCommand(command="edit", description="Zapravkani tahrirlash / Редактировать заправку"),
         BotCommand(command="delete", description="Zapravkani o'chirish / Удалить заправку"),
+        BotCommand(command="announce", description="E'lon qo'yish / Поставить объявление"),
+        BotCommand(command="announce_clear", description="E'lonni o'chirish / Снять объявление"),
     ]
     for admin_id in ADMIN_IDS:
         await bot.set_my_commands(admin_commands, scope=BotCommandScopeChat(chat_id=admin_id))

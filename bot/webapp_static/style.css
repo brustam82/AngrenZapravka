@@ -49,16 +49,51 @@ html, body {
   color: var(--text-primary);
 }
 
+/* #topbar теперь колонка (заголовок+погода-сегодня / предупреждение о
+   гололёде / 5 дней) — раньше это была одна строка, т.к. погодного блока
+   не было. Сама строка с заголовком — .topbar-row, с прежней раскладкой
+   "по краям". Итоговая высота #topbar больше не константа (зависит от
+   того, показан ли прогноз) — см. syncMapOffset() в map.js. */
 #topbar {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
   padding: 14px 16px;
   background: linear-gradient(135deg, var(--accent), var(--accent-dark));
   border-bottom: none;
   box-shadow: 0 2px 8px rgba(37, 99, 235, .25);
   position: relative;
   z-index: 1000;
+}
+
+.topbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* Вторая строка topbar: слева объявления (резиновая ширина — занимают всё
+   свободное место), справа погода (фиксированная узкая колонка — см.
+   .weather-panel). Объявления пока только для водителей (прогноз/важные
+   события), но та же колонка в будущем — платный рекламный слот. */
+.info-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.announce {
+  display: none;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  background: rgba(255, 255, 255, .14);
+  border-radius: 10px;
+  padding: 8px 10px;
+  color: #fff;
+  font-size: 12.5px;
+  line-height: 1.4;
 }
 
 #title {
@@ -126,6 +161,9 @@ body.festive .fuel-chip.active {
 
 #map {
   position: absolute;
+  /* 96px — запасной вариант до первого вызова syncMapOffset() (см. map.js):
+     реальный отступ теперь зависит от того, показан ли блок погоды, и
+     выставляется в JS по фактической высоте #topbar + #fuel-filter. */
   top: 96px;
   bottom: 0;
   left: 0;
@@ -542,8 +580,11 @@ body.festive #legend {
 #festive-art {
   display: none;
   position: absolute;
+  /* top, не bottom: #topbar теперь колонка (заголовок + погода), и общая
+     высота блока меняется — якорим на строку заголовка, а не на низ всего
+     topbar, иначе виньетка "уедет" под блок прогноза. */
   right: 64px;
-  bottom: 4px;
+  top: 10px;
   width: 84px;
   height: 26px;
   opacity: .28;
@@ -563,4 +604,112 @@ body.festive #festive-art {
   #snow {
     display: none !important;
   }
+}
+
+/* ===== Погода в Ангрене — узкая колонка СПРАВА (.weather-panel), не на
+   всю ширину topbar: слева от неё — объявления (.announce, см. выше),
+   которым нужно основное место. См. renderWeather() в map.js. Не завязана
+   на festive: это практическая информация для водителя (риск гололёда,
+   температура), а не праздничное украшение, поэтому видна круглый год, не
+   только пока включён body.festive. ===== */
+
+.weather-panel {
+  width: 240px;
+  flex-shrink: 0;
+}
+
+.weather-panel__top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.weather-dial {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .16);
+  color: #fff;
+  flex-shrink: 0;
+}
+
+.weather-dial svg {
+  width: 15px;
+  height: 15px;
+}
+
+.weather-dial__t {
+  font-size: 9px;
+  font-weight: 600;
+  margin-top: 1px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.weather-warn {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  background: rgba(220, 120, 40, .92);
+  border-radius: 8px;
+  padding: 5px 7px;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  flex: 1;
+  min-width: 0;
+}
+
+.weather-warn svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.weather-days {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.weather-day {
+  flex: 1;
+  background: rgba(255, 255, 255, .14);
+  border-radius: 8px;
+  padding: 4px 1px 5px;
+  text-align: center;
+  color: #fff;
+}
+
+.weather-day__wd {
+  font-size: 8.5px;
+  font-weight: 600;
+  opacity: .95;
+}
+
+.weather-day__date {
+  font-size: 7.5px;
+  opacity: .7;
+  margin-top: 1px;
+}
+
+.weather-day svg {
+  width: 13px;
+  height: 13px;
+  margin: 2px auto;
+  display: block;
+}
+
+.weather-day__t {
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.weather-day__t b {
+  font-weight: 700;
 }

@@ -54,6 +54,16 @@ CREATE TABLE IF NOT EXISTS favorites (
     created_at TEXT NOT NULL DEFAULT now()::text,
     PRIMARY KEY (user_id, station_id)
 );
+
+-- Единственная строка (id=1) с объявлением в топбаре карты — пока один
+-- простой слот (см. get_announcement/set_announcement), без истории и
+-- расписания: админ меняет текст командой /announce, когда нужно.
+CREATE TABLE IF NOT EXISTS app_settings (
+    id INTEGER PRIMARY KEY DEFAULT 1,
+    announce_uz TEXT NOT NULL DEFAULT '',
+    announce_ru TEXT NOT NULL DEFAULT '',
+    updated_at TEXT
+);
 """
 
 # Колонки, добавленные в stations/users после первого релиза. Добавляются
@@ -444,6 +454,34 @@ async def get_favorite_user_ids_with_setting(station_id: int, field: str) -> lis
         station_id,
     )
     return [row["user_id"] for row in rows]
+
+
+async def get_announcement() -> dict[str, str]:
+    pool = await _get_pool()
+    row = await pool.fetchrow("SELECT announce_uz, announce_ru FROM app_settings WHERE id = 1")
+    if not row:
+        return {"uz": "", "ru": ""}
+    return {"uz": row["announce_uz"] or "", "ru": row["announce_ru"] or ""}
+
+
+async def set_announcement(announce_uz: str, announce_ru: str) -> None:
+    pool = await _get_pool()
+    await pool.execute(
+        """
+        INSERT INTO app_settings (id, announce_uz, announce_ru, updated_at)
+        VALUES (1, $1, $2, now()::text)
+        ON CONFLICT (id) DO UPDATE SET
+            announce_uz = excluded.announce_uz,
+            announce_ru = excluded.announce_ru,
+            updated_at = excluded.updated_at
+        """,
+        announce_uz,
+        announce_ru,
+    )
+
+
+async def clear_announcement() -> None:
+    await set_announcement("", "")
 
 
 async def has_seen_queue_tip(user_id: int) -> bool:

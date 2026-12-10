@@ -556,6 +556,22 @@ TEXTS = {
         "uz": "🗑 O'chirildi: <b>{name}</b>.",
         "ru": "🗑 Удалено: <b>{name}</b>.",
     },
+    "admin_announce_ask_uz": {
+        "uz": "📢 E'lon matnini <b>o'zbek</b> tilida yozing:",
+        "ru": "📢 Пришлите текст объявления на <b>узбекском</b>:",
+    },
+    "admin_announce_ask_ru": {
+        "uz": "📢 Endi <b>rus</b> tilida yozing:",
+        "ru": "📢 Теперь пришлите текст на <b>русском</b>:",
+    },
+    "admin_announce_saved": {
+        "uz": "✅ E'lon saqlandi va kartada ko'rinadi.",
+        "ru": "✅ Объявление сохранено и появится на карте.",
+    },
+    "admin_announce_cleared": {
+        "uz": "🗑 E'lon o'chirildi.",
+        "ru": "🗑 Объявление снято.",
+    },
     "ask_queue_size": {
         "uz": "Navbat bormi? <i>(ixtiyoriy)</i>",
         "ru": "Какая очередь? <i>(необязательно)</i>",

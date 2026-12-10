@@ -17,11 +17,23 @@
 
   <div id="topbar">
     <div id="festive-art" aria-hidden="true"></div>
-    <div>
-      <span id="title"></span>
-      <span id="station-count"></span>
+    <div class="topbar-row">
+      <div>
+        <span id="title"></span>
+        <span id="station-count"></span>
+      </div>
+      <button id="lang-toggle" class="lang-btn"></button>
     </div>
-    <button id="lang-toggle" class="lang-btn"></button>
+    <div class="info-row">
+      <div id="announce" class="announce"></div>
+      <div id="weather-panel" class="weather-panel">
+        <div class="weather-panel__top">
+          <div id="weather-dial" class="weather-dial"></div>
+          <div id="weather-warn" class="weather-warn"></div>
+        </div>
+        <div id="weather-days" class="weather-days"></div>
+      </div>
+    </div>
   </div>
 
   <div id="fuel-filter"></div>

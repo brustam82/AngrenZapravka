@@ -8,9 +8,11 @@ from aiogram.types import CallbackQuery, Message
 
 from bot.config import FUEL_TYPES, is_admin
 from bot.database import (
+    clear_announcement,
     delete_station,
     get_all_stations,
     get_station,
+    set_announcement,
     update_station_field,
     update_station_location,
 )
@@ -32,6 +34,11 @@ ALLOWED_TEXT_FIELDS = {"name", "address"}
 class AdminEditForm(StatesGroup):
     waiting_text = State()
     waiting_location = State()
+
+
+class AdminAnnounceForm(StatesGroup):
+    waiting_uz = State()
+    waiting_ru = State()
 
 
 @router.message(Command("edit"))
@@ -250,3 +257,60 @@ async def do_delete(callback: CallbackQuery, lang: str) -> None:
 async def cancel_delete(callback: CallbackQuery, lang: str) -> None:
     await callback.message.edit_text(t("cancelled", lang))
     await callback.answer()
+
+
+# Объявление в топбаре карты (см. #announce в bot/webapp_static/index.html,
+# renderAnnounce() в map.js) — один общий слот на двух языках, меняется
+# здесь, а не правкой кода/редеплоем, т.к. это может понадобиться срочно
+# (перекрытие дороги, временный дефицит топлива и т.п.).
+@router.message(Command("announce"))
+async def cmd_announce(message: Message, state: FSMContext, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await message.answer(t("admin_not_allowed", lang))
+        return
+
+    await state.clear()
+    await state.set_state(AdminAnnounceForm.waiting_uz)
+    await message.answer(t("admin_announce_ask_uz", lang))
+
+
+@router.message(AdminAnnounceForm.waiting_uz, F.text)
+async def got_announce_uz(message: Message, state: FSMContext, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await state.clear()
+        return
+
+    value = (message.text or "").strip()
+    if not value:
+        return
+
+    await state.update_data(announce_uz=value)
+    await state.set_state(AdminAnnounceForm.waiting_ru)
+    await message.answer(t("admin_announce_ask_ru", lang))
+
+
+@router.message(AdminAnnounceForm.waiting_ru, F.text)
+async def got_announce_ru(message: Message, state: FSMContext, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await state.clear()
+        return
+
+    value = (message.text or "").strip()
+    if not value:
+        return
+
+    data = await state.get_data()
+    await set_announcement(data["announce_uz"], value)
+    await state.clear()
+    await message.answer(t("admin_announce_saved", lang), reply_markup=main_menu(lang))
+
+
+@router.message(Command("announce_clear"))
+async def cmd_announce_clear(message: Message, state: FSMContext, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await message.answer(t("admin_not_allowed", lang))
+        return
+
+    await state.clear()
+    await clear_announcement()
+    await message.answer(t("admin_announce_cleared", lang), reply_markup=main_menu(lang))
