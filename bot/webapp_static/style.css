@@ -534,6 +534,31 @@ body.festive #legend {
   box-shadow: 0 4px 16px rgba(0, 0, 0, .12), 0 0 0 1px rgba(245, 165, 36, .35);
 }
 
+/* Зимняя виньетка topbar (ёлка/колонка/машина, см. festiveArtSvg() в
+   map.js) — одна небольшая композиция у правого края, позади заголовка и
+   кнопки языка (идёт первой в разметке — см. правило стекинга ниже), еле
+   заметная за счёт низкой непрозрачности. pointer-events: none — чисто
+   декоративный слой, не должен перехватывать тапы. */
+#festive-art {
+  display: none;
+  position: absolute;
+  right: 64px;
+  bottom: 4px;
+  width: 84px;
+  height: 26px;
+  opacity: .28;
+  pointer-events: none;
+}
+
+#festive-art svg {
+  width: 100%;
+  height: 100%;
+}
+
+body.festive #festive-art {
+  display: block;
+}
+
 @media (prefers-reduced-motion: reduce) {
   #snow {
     display: none !important;

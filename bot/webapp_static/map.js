@@ -77,6 +77,31 @@
     );
   }
 
+  // Единая зимняя виньетка topbar (festive-режим) — ёлка + колонка со
+  // "снеговой шапкой" + машина, ОДНА композиция вместо нескольких
+  // разрозненных значков, еле заметная (прозрачность — в CSS у
+  // #festive-art), чтобы не превратить topbar в плакат.
+  function festiveArtSvg() {
+    return (
+      '<svg viewBox="0 0 64 30" fill="none" stroke="#fff" stroke-width="1.6" ' +
+      'stroke-linecap="round" stroke-linejoin="round">' +
+      '<circle cx="4" cy="4" r="1" fill="#fff" stroke="none"/>' +
+      '<circle cx="34" cy="2" r="1" fill="#fff" stroke="none"/>' +
+      '<circle cx="58" cy="6" r="1" fill="#fff" stroke="none"/>' +
+      '<path d="M0 27h64"/>' +
+      '<path d="M10 27v-3"/>' +
+      '<path d="M10 10l-5 6h10z"/>' +
+      '<path d="M10 16l-6 6h12z"/>' +
+      '<rect x="26" y="12" width="8" height="15" rx="1.5"/>' +
+      '<path d="M26 10h8" stroke-width="2.4"/>' +
+      '<path d="M34 16h3a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0v-7"/>' +
+      '<path d="M44 24h16l-2-5a2 2 0 0 0-2-1h-8a2 2 0 0 0-2 1z"/>' +
+      '<circle cx="48" cy="25" r="1.6" fill="#fff" stroke="none"/>' +
+      '<circle cx="58" cy="25" r="1.6" fill="#fff" stroke="none"/>' +
+      "</svg>"
+    );
+  }
+
   var STORAGE_KEY = "angren_zapravka_lang";
   var lang = localStorage.getItem(STORAGE_KEY) || "uz";
 
@@ -509,7 +534,10 @@
         stations = results[1];
 
         document.body.classList.toggle("festive", i18n.festive === true);
-        if (i18n.festive) startSnow();
+        if (i18n.festive) {
+          startSnow();
+          document.getElementById("festive-art").innerHTML = festiveArtSvg();
+        }
 
         map = L.map("map", { zoomControl: true }).setView(mapCenter(), 14);
         tagsVisible = map.getZoom() >= TAG_MIN_ZOOM;
@@ -564,28 +592,39 @@
     resize();
     window.addEventListener("resize", resize);
 
+    // Две "глубины" хлопьев (побольше/помедленнее + помельче/побыстрее) и
+    // лёгкий горизонтальный снос синусоидой — делает снег на весь экран
+    // объёмным, а не однообразной вертикальной "строчкой" точек.
     var flakes = [];
-    for (var i = 0; i < 40; i++) {
+    for (var i = 0; i < 60; i++) {
+      var big = Math.random() < 0.3;
       flakes.push({
         x: Math.random() * canvas.width,
         y: Math.random() * canvas.height,
-        r: 1 + Math.random() * 2,
-        s: 0.4 + Math.random(),
+        r: big ? 2.2 + Math.random() * 1.8 : 0.8 + Math.random() * 1.4,
+        s: big ? 0.3 + Math.random() * 0.4 : 0.6 + Math.random() * 0.9,
+        a: big ? 0.35 + Math.random() * 0.25 : 0.6 + Math.random() * 0.35,
+        sway: 0.4 + Math.random() * 0.8,
+        phase: Math.random() * Math.PI * 2,
       });
     }
 
-    (function loop() {
+    (function loop(t) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
       flakes.forEach(function (f) {
         f.y += f.s;
-        if (f.y > canvas.height) f.y = 0;
+        if (f.y > canvas.height) {
+          f.y = -4;
+          f.x = Math.random() * canvas.width;
+        }
+        var x = f.x + Math.sin(t / 1000 + f.phase) * f.sway * 6;
+        ctx.fillStyle = "rgba(255, 255, 255, " + f.a + ")";
         ctx.beginPath();
-        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.arc(x, f.y, f.r, 0, Math.PI * 2);
         ctx.fill();
       });
       requestAnimationFrame(loop);
-    })();
+    })(0);
   }
 
   document.getElementById("lang-toggle").onclick = function () {

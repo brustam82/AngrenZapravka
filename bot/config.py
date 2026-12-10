@@ -1,4 +1,3 @@
-import datetime
 import os
 
 from dotenv import load_dotenv
@@ -45,24 +44,13 @@ MAP_URL = f"{PUBLIC_BASE_URL}/map"
 # но без минималистичного стиля) — см. комментарий в map.js.
 MAPTILER_KEY = os.getenv("MAPTILER_KEY", "")
 
-# Новогодний визуальный слой (приветствие бота + снежинка в заголовке карты +
-# снег/градиент в Mini App) — по умолчанию включается АВТОМАТИЧЕСКИ по дате
-# (с 25 ноября по 15 января), без ручных правок на Render: не нужно помнить
-# поставить/снять флаг вовремя. Переменная FESTIVE_MODE в окружении, если
-# задана явно (true/false), всегда побеждает автоопределение — например,
-# чтобы включить слой заранее для демонстрации или выключить досрочно.
-def _is_festive_season(today: datetime.date | None = None) -> bool:
-    today = today or datetime.date.today()
-    season_start_year = today.year if today.month >= 7 else today.year - 1
-    start = datetime.date(season_start_year, 11, 25)
-    end = datetime.date(season_start_year + 1, 1, 15)
-    return start <= today <= end
-
-
+# Новогодний визуальный слой (приветствие бота + зимняя иллюстрация и снег
+# в Mini App) — по умолчанию ВСЕГДА включён (без привязки к дате: по заказу
+# не автоопределяем сезон, просто держим слой постоянно живым). Переменная
+# FESTIVE_MODE в окружении, если задана явно (true/false), по-прежнему может
+# его выключить — например, после праздников, без правки кода.
 _festive_override = os.getenv("FESTIVE_MODE")
-FESTIVE_MODE = (
-    _festive_override.lower() == "true" if _festive_override is not None else _is_festive_season()
-)
+FESTIVE_MODE = _festive_override.lower() == "true" if _festive_override is not None else True
 
 # Telegram user_id администраторов, которым доступны /edit и /delete для
 # исправления неточностей в списке заправок (через запятую в ADMIN_IDS).
