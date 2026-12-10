@@ -717,3 +717,28 @@ body.festive #festive-art {
 .weather-day__t b {
   font-weight: 700;
 }
+
+/* ===== Рамка с полезными советами — под прогнозом, в той же правой
+   (погодной) колонке топбара на синем фоне. Один совет из пула (см.
+   /tip_add в боте), ротация по времени суток на фронте — см. renderTip()
+   в map.js: несколько раз в день автоматически меняется без участия
+   пользователя. Скрыта, если пул советов пуст. ===== */
+
+.tip-card {
+  display: none;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  padding: 7px 9px;
+  border: 1px solid rgba(255, 255, 255, .35);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, .1);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.tip-card__icon {
+  flex-shrink: 0;
+  font-size: 14px;
+}

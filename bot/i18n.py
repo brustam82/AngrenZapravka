@@ -572,6 +572,34 @@ TEXTS = {
         "uz": "🗑 E'lon o'chirildi.",
         "ru": "🗑 Объявление снято.",
     },
+    "admin_tip_ask_ru": {
+        "uz": "💡 Yangi maslahat matnini <b>rus</b> tilida yozing:",
+        "ru": "💡 Пришлите текст нового совета на <b>русском</b>:",
+    },
+    "admin_tip_ask_uz": {
+        "uz": "💡 Endi <b>o'zbek</b> tilida yozing:",
+        "ru": "💡 Теперь пришлите текст на <b>узбекском</b>:",
+    },
+    "admin_tip_saved": {
+        "uz": "✅ Maslahat qo'shildi va navbat bilan kartada ko'rinadi.",
+        "ru": "✅ Совет добавлен и будет появляться на карте по очереди.",
+    },
+    "admin_tip_list_empty": {
+        "uz": "💡 Hozircha maslahatlar yo'q.",
+        "ru": "💡 Советов пока нет.",
+    },
+    "admin_tip_deleted": {
+        "uz": "🗑 Maslahat o'chirildi.",
+        "ru": "🗑 Совет удалён.",
+    },
+    "admin_tip_not_found": {
+        "uz": "⚠️ Bu raqamli maslahat topilmadi.",
+        "ru": "⚠️ Совет с таким номером не найден.",
+    },
+    "admin_tip_del_usage": {
+        "uz": "Foydalanish: <code>/tip_del ID</code> (ID — /tip_list ro'yxatidan).",
+        "ru": "Использование: <code>/tip_del ID</code> (ID — из списка /tip_list).",
+    },
     "ask_queue_size": {
         "uz": "Navbat bormi? <i>(ixtiyoriy)</i>",
         "ru": "Какая очередь? <i>(необязательно)</i>",

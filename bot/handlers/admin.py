@@ -8,9 +8,12 @@ from aiogram.types import CallbackQuery, Message
 
 from bot.config import FUEL_TYPES, is_admin
 from bot.database import (
+    add_tip,
     clear_announcement,
     delete_station,
+    delete_tip,
     get_all_stations,
+    get_all_tips,
     get_station,
     set_announcement,
     update_station_field,
@@ -39,6 +42,11 @@ class AdminEditForm(StatesGroup):
 class AdminAnnounceForm(StatesGroup):
     waiting_uz = State()
     waiting_ru = State()
+
+
+class AdminTipForm(StatesGroup):
+    waiting_ru = State()
+    waiting_uz = State()
 
 
 @router.message(Command("edit"))
@@ -314,3 +322,78 @@ async def cmd_announce_clear(message: Message, state: FSMContext, lang: str) -> 
     await state.clear()
     await clear_announcement()
     await message.answer(t("admin_announce_cleared", lang), reply_markup=main_menu(lang))
+
+
+# Пул советов для рамки в правой (погодной) колонке топбара — показываются
+# по очереди, ротация по времени считается на фронте (см. renderTip() в
+# map.js). Админ пополняет/чистит список здесь, без правки кода и редеплоя.
+@router.message(Command("tip_add"))
+async def cmd_tip_add(message: Message, state: FSMContext, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await message.answer(t("admin_not_allowed", lang))
+        return
+
+    await state.clear()
+    await state.set_state(AdminTipForm.waiting_ru)
+    await message.answer(t("admin_tip_ask_ru", lang))
+
+
+@router.message(AdminTipForm.waiting_ru, F.text)
+async def got_tip_ru(message: Message, state: FSMContext, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await state.clear()
+        return
+
+    value = (message.text or "").strip()
+    if not value:
+        return
+
+    await state.update_data(tip_ru=value)
+    await state.set_state(AdminTipForm.waiting_uz)
+    await message.answer(t("admin_tip_ask_uz", lang))
+
+
+@router.message(AdminTipForm.waiting_uz, F.text)
+async def got_tip_uz(message: Message, state: FSMContext, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await state.clear()
+        return
+
+    value = (message.text or "").strip()
+    if not value:
+        return
+
+    data = await state.get_data()
+    await add_tip(value, data["tip_ru"])
+    await state.clear()
+    await message.answer(t("admin_tip_saved", lang), reply_markup=main_menu(lang))
+
+
+@router.message(Command("tip_list"))
+async def cmd_tip_list(message: Message, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await message.answer(t("admin_not_allowed", lang))
+        return
+
+    tips = await get_all_tips()
+    if not tips:
+        await message.answer(t("admin_tip_list_empty", lang))
+        return
+
+    lines = [f"#{tip['id']} 🇷🇺 {esc(tip['ru'])}\n    🇺🇿 {esc(tip['uz'])}" for tip in tips]
+    await message.answer("\n\n".join(lines))
+
+
+@router.message(Command("tip_del"))
+async def cmd_tip_del(message: Message, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await message.answer(t("admin_not_allowed", lang))
+        return
+
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) < 2 or not parts[1].strip().isdigit():
+        await message.answer(t("admin_tip_del_usage", lang))
+        return
+
+    deleted = await delete_tip(int(parts[1].strip()))
+    await message.answer(t("admin_tip_deleted" if deleted else "admin_tip_not_found", lang))

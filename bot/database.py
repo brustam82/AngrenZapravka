@@ -64,7 +64,58 @@ CREATE TABLE IF NOT EXISTS app_settings (
     announce_ru TEXT NOT NULL DEFAULT '',
     updated_at TEXT
 );
+
+-- Пул коротких советов для рамки в правой (погодной) колонке топбара —
+-- несколько штук в день, ротация по времени считается на фронте
+-- (см. renderTip() в map.js), здесь только сам список uz/ru-пар.
+-- Админ управляет списком командами /tip_add, /tip_list, /tip_del —
+-- без правки кода и редеплоя.
+CREATE TABLE IF NOT EXISTS tips (
+    id SERIAL PRIMARY KEY,
+    tip_uz TEXT NOT NULL,
+    tip_ru TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT now()::text
+);
 """
+
+# Стартовый набор советов по экономии топлива — чтобы блок не был пустым
+# сразу после деплоя. Добавляются один раз, если таблица tips пуста (см.
+# seed_tips_if_empty) — админ может дополнять/удалять через /tip_add и
+# /tip_del, этот список не перезатирается при следующих деплоях.
+SEED_TIPS = [
+    {
+        "ru": "Держите шины накачанными по норме — это снижает расход топлива до 3%.",
+        "uz": "Shinalarni belgilangan bosimda ushlab turing — bu yoqilg‘i sarfini 3%gacha kamaytiradi.",
+    },
+    {
+        "ru": "Резкий старт и торможение увеличивают расход топлива почти на 30%. Ведите плавно.",
+        "uz": "Keskin start va to‘satdan to‘xtash yoqilg‘i sarfini 30%gacha oshiradi. Avtomobilni silliq boshqaring.",
+    },
+    {
+        "ru": "Лишний груз в багажнике повышает расход — убирайте всё ненужное.",
+        "uz": "Yukxonadagi keraksiz yuklar yoqilg‘i sarfini oshiradi — ortiqcha narsalarni olib tashlang.",
+    },
+    {
+        "ru": "Не прогревайте двигатель на месте дольше необходимого — трогайтесь и прогревайтесь в движении.",
+        "uz": "Dvigatelni joyida kerakidan uzoq isitmang — yurib turib isitish yaxshiroq.",
+    },
+    {
+        "ru": "Закрытые окна на высокой скорости экономят топливо за счёт меньшего сопротивления воздуха.",
+        "uz": "Yuqori tezlikda deraza yopiq bo‘lsa, havo qarshiligi kamayadi va yoqilg‘i tejaladi.",
+    },
+    {
+        "ru": "Своевременная замена воздушного фильтра помогает двигателю работать экономичнее.",
+        "uz": "Havo filtrini o‘z vaqtida almashtirish dvigatelning tejamkor ishlashiga yordam beradi.",
+    },
+    {
+        "ru": "Держите скорость равномерной — частые разгоны и сбросы скорости расходуют больше топлива.",
+        "uz": "Tezlikni bir xil darajada ushlab turing — tez-tez tezlanish va sekinlashish yoqilg‘ini ko‘proq sarflaydi.",
+    },
+    {
+        "ru": "Планируйте маршрут заранее, чтобы избежать пробок и лишнего пробега.",
+        "uz": "Tirbandliklardan va ortiqcha yurishdan qochish uchun yo‘lni oldindan rejalashtiring.",
+    },
+]
 
 # Колонки, добавленные в stations/users после первого релиза. Добавляются
 # через ALTER TABLE ... ADD COLUMN IF NOT EXISTS при старте — так не теряем
@@ -177,6 +228,7 @@ async def init_db() -> None:
             await conn.execute(f"ALTER TABLE users ADD COLUMN IF NOT EXISTS {column} {col_type}")
         for statement in FUEL_TYPE_CHECK_MIGRATION:
             await conn.execute(statement)
+    await seed_tips_if_empty()
 
 
 async def seed_if_empty(seed_rows: list[dict]) -> None:
@@ -482,6 +534,36 @@ async def set_announcement(announce_uz: str, announce_ru: str) -> None:
 
 async def clear_announcement() -> None:
     await set_announcement("", "")
+
+
+async def seed_tips_if_empty() -> None:
+    pool = await _get_pool()
+    count = await pool.fetchval("SELECT COUNT(*) FROM tips")
+    if count > 0:
+        return
+    for tip in SEED_TIPS:
+        await pool.execute(
+            "INSERT INTO tips (tip_uz, tip_ru) VALUES ($1, $2)",
+            tip["uz"],
+            tip["ru"],
+        )
+
+
+async def get_all_tips() -> list[dict]:
+    pool = await _get_pool()
+    rows = await pool.fetch("SELECT id, tip_uz, tip_ru FROM tips ORDER BY id")
+    return [{"id": row["id"], "uz": row["tip_uz"], "ru": row["tip_ru"]} for row in rows]
+
+
+async def add_tip(tip_uz: str, tip_ru: str) -> None:
+    pool = await _get_pool()
+    await pool.execute("INSERT INTO tips (tip_uz, tip_ru) VALUES ($1, $2)", tip_uz, tip_ru)
+
+
+async def delete_tip(tip_id: int) -> bool:
+    pool = await _get_pool()
+    result = await pool.execute("DELETE FROM tips WHERE id = $1", tip_id)
+    return result != "DELETE 0"
 
 
 async def has_seen_queue_tip(user_id: int) -> bool:

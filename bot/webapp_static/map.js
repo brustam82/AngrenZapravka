@@ -302,6 +302,33 @@
     }
   }
 
+  // ===== Рамка с полезными советами (топбар, под прогнозом погоды) =====
+  // Пул советов приходит с бэка (i18n.tips, см. get_all_tips() в
+  // bot/database.py), пополняется админом через /tip_add — без правки
+  // кода. На фронте — просто детерминированная ротация по времени суток:
+  // сутки режутся на TIP_SLOT_HOURS-часовые отрезки, индекс совета —
+  // номер текущего отрезка по модулю длины пула, так что все открывшие
+  // приложение в один и тот же отрезок видят один совет, а в следующий
+  // отрезок он сам сменится (без перезагрузки — см. setInterval ниже).
+  var TIP_SLOT_HOURS = 4; // 24 / 4 = 6 смен совета в сутки
+
+  function renderTip() {
+    var el = document.getElementById("tip-card");
+    var tips = i18n.tips || [];
+    if (!tips.length) {
+      el.style.display = "none";
+      return;
+    }
+    var now = new Date();
+    var slot = Math.floor(now.getHours() / TIP_SLOT_HOURS);
+    var dayIndex = Math.floor(now.getTime() / 86400000);
+    var idx = (dayIndex * (24 / TIP_SLOT_HOURS) + slot) % tips.length;
+    var tip = tips[idx];
+    el.innerHTML = '<span class="tip-card__icon">💡</span><span></span>';
+    el.lastElementChild.textContent = tip[lang] || tip.ru || tip.uz;
+    el.style.display = "flex";
+  }
+
   // ===== Погода в Ангрене (топбар) =====
   // ПРОТОТИП: данные ниже — фиксированный мок (не Open-Meteo), ждёт
   // подтверждения выбранного макета (циферблат + предупреждение о
@@ -640,6 +667,7 @@
     renderTopbar();
     renderAnnounce();
     renderWeather();
+    renderTip();
     renderFuelFilter();
     renderLegend();
     renderMarkers();
@@ -776,6 +804,17 @@
   window.addEventListener("resize", function () {
     if (i18n) syncMapOffset();
   });
+
+  // Совет меняется по времени суток (см. TIP_SLOT_HOURS в renderTip) даже
+  // без перезагрузки страницы — проверяем раз в 5 минут, этого достаточно,
+  // чтобы смена произошла в пределах ближайшей минуты-другой после границы
+  // отрезка, если водитель держит приложение открытым долго.
+  setInterval(function () {
+    if (i18n) {
+      renderTip();
+      syncMapOffset();
+    }
+  }, 5 * 60 * 1000);
 
   init();
 })();
