@@ -164,6 +164,53 @@ body.festive .fuel-chip.active {
   100% { transform: scale(1.8); opacity: 0; }
 }
 
+/* ===== Постоянная подпись под меткой (ЗАДАЧА 1) — tag-pill/.station-tag.
+   Переопределяем стандартный Leaflet-тултип: убираем стрелку/рамку/тень,
+   оставляем только сами компактные пилюли (чистый статус-цвет + иконка,
+   без текста — язык-независимо и не требует клика). ===== */
+
+.leaflet-tooltip.station-tag {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  pointer-events: none;
+  opacity: 1;
+}
+
+.leaflet-tooltip.station-tag::before {
+  display: none; /* стандартная стрелка-указатель тултипа не нужна */
+}
+
+.tag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 18px;
+  padding: 0 5px;
+  margin: 0 1px;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .35);
+}
+
+.tag-pill svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* У metan/propan/одномарочного бензина марка и так ясна из фильтра —
+   пилюля без цифры, чуть компактнее (просто цветной кружок с иконкой). */
+.tag-pill--plain {
+  padding: 0;
+  width: 18px;
+  justify-content: center;
+}
+
 #legend {
   position: absolute;
   right: 10px;
@@ -356,6 +403,39 @@ body.festive .fuel-chip.active {
   width: 13px;
   height: 13px;
   flex-shrink: 0;
+}
+
+/* Блок одной марки бензина внутри полной карточки (двухмарочная станция,
+   см. popupHtml() в map.js) — повторяет структуру status-badge/meta для
+   каждой марки отдельно, раз у них разные статусы. */
+.station-card__grade {
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.station-card__grade:first-of-type {
+  border-top: 1px solid var(--border);
+  margin-top: 2px;
+}
+
+.station-card__grade-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.station-card__grade-label {
+  font-size: 0.8125rem; /* 13px */
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+/* Одномарочный бензин (одна строка, но нужно показать какая именно марка) —
+   та же подпись, но без парного статус-бейджа рядом (он уже в заголовке). */
+.station-card__head + .station-card__address + .station-card__grade-label {
+  margin: 2px 0 6px;
 }
 
 .station-card__route {

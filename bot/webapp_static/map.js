@@ -71,11 +71,26 @@
   var STORAGE_KEY = "angren_zapravka_lang";
   var lang = localStorage.getItem(STORAGE_KEY) || "uz";
 
+  // Марки бензина, которые на карте группируются в одну общую категорию
+  // "⛽ Бензин" (фильтр вверху) — но на самой метке каждая марка видна
+  // раздельно (см. groupStations()/renderMarkers()). metan/propan остаются
+  // простыми отдельными категориями, как и сейчас.
+  var BENZIN_GRADES = ["ai92", "ai95"];
+  var GRADE_SHORT = { ai92: "92", ai95: "95" };
+
+  // Ниже этого зума метки на карте города физически сближаются (видно на
+  // скриншоте — при отдалении 14 станций станут плотной группой), и
+  // постоянные подписи наложились бы друг на друга. Выше этого порога
+  // метки на практике всегда разнесены (см. ЗАДАЧА 1, пункт "проверено
+  // визуально с 12+ маркерами") — поэтому подписи включаются только с него.
+  var TAG_MIN_ZOOM = 13;
+
   var i18n = null;
   var stations = [];
   var activeFuel = "all";
   var map = null;
   var markers = [];
+  var tagsVisible = true;
 
   function routeLink(lat, lng) {
     return "https://yandex.ru/maps/?rtext=~" + lat + "," + lng + "&rtt=auto";
@@ -101,32 +116,24 @@
     return i18n.updated_hours_ago[lang].replace("{n}", Math.floor(n / 60));
   }
 
-  function popupHtml(station) {
+  function statusBadgeHtml(station) {
     var statusKey = effectiveStatus(station);
-
-    var html = '<div class="station-card">';
-    html += '<div class="station-card__head">';
-    html += '<h3 class="station-card__name">' + escapeHtml(station.name) + "</h3>";
-    html +=
+    return (
       '<span class="status-badge status-badge--' +
       statusKey +
       '">' +
       icon(STATUS_ICON[statusKey]) +
       statusLabel(station) +
-      "</span>";
-    html += "</div>";
+      "</span>"
+    );
+  }
 
-    if (station.address) {
-      html +=
-        '<div class="station-card__address">' +
-        icon("mapPin") +
-        '<a target="_blank" rel="noopener" href="' +
-        routeLink(station.lat, station.lng) +
-        '">' +
-        escapeHtml(station.address) +
-        "</a></div>";
-    }
-
+  // Время/очередь/цена для ОДНОЙ строки station (одной марки топлива).
+  // Используется как есть для metan/propan/одномарочного бензина, и
+  // повторяется на каждую марку для двухмарочного бензина (см. popupHtml) —
+  // так полная карточка не теряет ни одной текущей детали ни для одной
+  // из веток.
+  function stationMetaHtml(station) {
     var metaRows = "";
     if (station.is_confirmed && !station.is_stale) {
       metaRows +=
@@ -152,13 +159,56 @@
         i18n.map_ui.map_price_unit[lang] +
         "</div>";
     }
-    if (metaRows) {
-      html += '<div class="station-card__meta">' + metaRows + "</div>";
+    return metaRows ? '<div class="station-card__meta">' + metaRows + "</div>" : "";
+  }
+
+  function popupHtml(group) {
+    var first = group.rows[0];
+    var isMultiGrade = group.category === "benzin" && group.rows.length > 1;
+
+    var html = '<div class="station-card">';
+    html += '<div class="station-card__head">';
+    html += '<h3 class="station-card__name">' + escapeHtml(group.name) + "</h3>";
+    // Один общий статус-бейдж в заголовке имеет смысл только когда есть
+    // ровно один статус на станцию; у двухмарочного бензина у каждой марки
+    // свой статус, поэтому бейдж там переезжает вниз, к своей марке.
+    if (!isMultiGrade) {
+      html += statusBadgeHtml(first);
+    }
+    html += "</div>";
+
+    if (group.address) {
+      html +=
+        '<div class="station-card__address">' +
+        icon("mapPin") +
+        '<a target="_blank" rel="noopener" href="' +
+        routeLink(group.lat, group.lng) +
+        '">' +
+        escapeHtml(group.address) +
+        "</a></div>";
+    }
+
+    if (isMultiGrade) {
+      group.rows.forEach(function (row) {
+        html += '<div class="station-card__grade">';
+        html +=
+          '<div class="station-card__grade-head">' +
+          '<span class="station-card__grade-label">' + fuelLabel(row.fuel_type) + "</span>" +
+          statusBadgeHtml(row) +
+          "</div>";
+        html += stationMetaHtml(row);
+        html += "</div>";
+      });
+    } else {
+      if (group.category === "benzin") {
+        html += '<div class="station-card__grade-label">' + fuelLabel(first.fuel_type) + "</div>";
+      }
+      html += stationMetaHtml(first);
     }
 
     html +=
       '<a class="station-card__route" target="_blank" rel="noopener" href="' +
-      routeLink(station.lat, station.lng) +
+      routeLink(group.lat, group.lng) +
       '">' +
       icon("navigation") +
       i18n.map_ui.map_address_link[lang] +
@@ -189,6 +239,13 @@
     document.getElementById("station-count").innerHTML = icon("fuel") + stations.length;
   }
 
+  // Верхний фильтр — всегда ровно 4 категории (Все/Метан/Пропан/Бензин),
+  // АИ-92/АИ-95 в нём не разбиваются отдельно (см. ЗАДАЧА 2): это чисто
+  // фронтовое решение, "fuel_plain" от бэкенда по-прежнему содержит ai92/
+  // ai95 как отдельные ключи (нужны для popupHtml/тегов), поэтому список
+  // категорий фильтра задан явно, а не выведен из Object.keys(fuel_plain).
+  var FILTER_CATEGORIES = ["metan", "propan", "benzin"];
+
   function renderFuelFilter() {
     var container = document.getElementById("fuel-filter");
     container.innerHTML = "";
@@ -203,7 +260,7 @@
     };
     container.appendChild(allChip);
 
-    Object.keys(i18n.fuel_plain).forEach(function (key) {
+    FILTER_CATEGORIES.forEach(function (key) {
       var chip = document.createElement("div");
       chip.className = "fuel-chip" + (activeFuel === key ? " active" : "");
       chip.innerHTML = icon("fuel") + "<span>" + fuelLabel(key) + "</span>";
@@ -233,6 +290,61 @@
     container.innerHTML = '<div class="legend-title">' + i18n.map_ui.map_legend_title[lang] + "</div>" + rows;
   }
 
+  // Физическая заправка с двумя марками бензина — сегодня это просто две
+  // строки /api/stations с одинаковыми name/address/координатами (см.
+  // bot/handlers/add_station.py — одна строка на марку, без отдельной
+  // таблицы). Группировка целиком на фронтенде: бэкенду НЕ нужно отдавать
+  // отдельную структуру вроде station_fuels — ключ "одна и та же точка на
+  // карте" уже однозначно виден в сегодняшнем плоском списке.
+  function groupKey(s) {
+    return s.name + "|" + s.address + "|" + s.lat.toFixed(5) + "|" + s.lng.toFixed(5);
+  }
+
+  function categoryOf(fuelType) {
+    return BENZIN_GRADES.indexOf(fuelType) !== -1 ? "benzin" : fuelType;
+  }
+
+  function groupStations(list) {
+    var byKey = {};
+    var order = [];
+    list.forEach(function (s) {
+      var category = categoryOf(s.fuel_type);
+      // metan/propan не группируются между разными станциями — только
+      // бензин может иметь больше одной строки на одну и ту же точку.
+      var key = category === "benzin" ? groupKey(s) : "single:" + s.id;
+      if (!byKey[key]) {
+        byKey[key] = {
+          key: key,
+          name: s.name,
+          address: s.address,
+          lat: s.lat,
+          lng: s.lng,
+          category: category,
+          rows: [],
+        };
+        order.push(key);
+      }
+      byKey[key].rows.push(s);
+    });
+    return order.map(function (k) {
+      return byKey[k];
+    });
+  }
+
+  // "Лучший" статус группы — определяет цвет самой метки для двухмарочного
+  // бензина (где нет единого статуса): приоритет "есть рабочий вариант" >
+  // "есть хоть какая-то очередь/топливо" > "всё плохо/нет данных", чтобы
+  // цвет пина по-прежнему давал мгновенный сигнал "сюда стоит заехать?".
+  var STATUS_RANK = { working: 0, queue: 1, low_fuel: 2, closed: 3, no_data: 4 };
+  function bestStatus(rows) {
+    var best = "no_data";
+    rows.forEach(function (r) {
+      var key = effectiveStatus(r);
+      if (STATUS_RANK[key] < STATUS_RANK[best]) best = key;
+    });
+    return best;
+  }
+
   function markerIcon(color, pulsing) {
     return L.divIcon({
       className: "",
@@ -247,24 +359,70 @@
     });
   }
 
+  // Содержимое постоянной подписи под меткой — ЗАДАЧА 1: видно сразу, без
+  // клика. Один компактный пилл на статус/марку (только цвет + иконка,
+  // без текста, кроме двух цифр марки у бензина) — так одномарочная и
+  // двухмарочная бензиновая станция выглядят по-разному уже на этом уровне,
+  // не открывая карточку.
+  function tagHtml(group) {
+    if (group.category === "benzin") {
+      return group.rows
+        .map(function (row) {
+          var key = effectiveStatus(row);
+          return (
+            '<span class="tag-pill" style="background:' +
+            STATUS_COLORS[key] +
+            '">' +
+            GRADE_SHORT[row.fuel_type] +
+            icon(STATUS_ICON[key]) +
+            "</span>"
+          );
+        })
+        .join("");
+    }
+    var key = effectiveStatus(group.rows[0]);
+    return '<span class="tag-pill tag-pill--plain" style="background:' + STATUS_COLORS[key] + '">' + icon(STATUS_ICON[key]) + "</span>";
+  }
+
   function renderMarkers() {
     markers.forEach(function (m) {
       map.removeLayer(m);
     });
     markers = [];
 
-    var visible = stations.filter(function (s) {
-      return activeFuel === "all" || s.fuel_type === activeFuel;
+    var groups = groupStations(stations).filter(function (g) {
+      return activeFuel === "all" || g.category === activeFuel;
     });
 
-    visible.forEach(function (station) {
-      var statusKey = effectiveStatus(station);
+    groups.forEach(function (group) {
+      var isMultiGrade = group.category === "benzin" && group.rows.length > 1;
+      var statusKey = isMultiGrade ? bestStatus(group.rows) : effectiveStatus(group.rows[0]);
       var color = STATUS_COLORS[statusKey];
-      var marker = L.marker([station.lat, station.lng], {
+      var marker = L.marker([group.lat, group.lng], {
         icon: markerIcon(color, statusKey === "working"),
       }).addTo(map);
-      marker.bindPopup(popupHtml(station));
+      marker.bindPopup(popupHtml(group));
+      marker.bindTooltip(tagHtml(group), {
+        permanent: true,
+        direction: "top",
+        offset: [0, -14],
+        className: "station-tag",
+        interactive: false,
+      });
+      if (tagsVisible) marker.openTooltip();
       markers.push(marker);
+    });
+  }
+
+  // Подписи выключаются при отдалении (см. TAG_MIN_ZOOM) — не перерисовывая
+  // маркеры заново, просто открывая/закрывая уже привязанные тултипы.
+  function updateTagVisibility() {
+    var shouldShow = map.getZoom() >= TAG_MIN_ZOOM;
+    if (shouldShow === tagsVisible) return;
+    tagsVisible = shouldShow;
+    markers.forEach(function (m) {
+      if (tagsVisible) m.openTooltip();
+      else m.closeTooltip();
     });
   }
 
@@ -303,6 +461,8 @@
         if (i18n.festive) startSnow();
 
         map = L.map("map", { zoomControl: true }).setView(mapCenter(), 14);
+        tagsVisible = map.getZoom() >= TAG_MIN_ZOOM;
+        map.on("zoomend", updateTagVisibility);
 
         if (i18n.maptiler_key) {
           // MapTiler (бесплатный тариф, свой API-ключ) — светлый минимали-
