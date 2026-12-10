@@ -483,7 +483,14 @@ body.festive .fuel-chip.active {
   margin: 2px 0 6px;
 }
 
-.station-card__route {
+/* a.station-card__route (а не просто .station-card__route) — Leaflet сам
+   задаёт цвет ссылок внутри попапа через ".leaflet-popup-content a"
+   (класс+тег), и это правило специфичнее одного нашего класса, поэтому
+   белый цвет текста перебивался тёмно-бирюзовым цветом ссылок Leaflet
+   (см. скриншот — "Yo'nalish" было почти не видно на синем фоне). Добавляем
+   тег "a", чтобы специфичность совпала, тогда побеждает порядок подключения
+   (наш style.css идёт в index.html после leaflet.css). */
+a.station-card__route {
   display: flex;
   align-items: center;
   justify-content: center;
