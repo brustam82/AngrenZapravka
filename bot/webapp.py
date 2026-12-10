@@ -139,9 +139,26 @@ async def api_i18n(request: web.Request) -> web.Response:
     )
 
 
+def _asset_version() -> str:
+    # Telegram WebView кэширует /static/* агрессивно (сильнее обычного
+    # браузера) и без явного "?v=" не подхватывает новый map.js/style.css
+    # после деплоя, пока юзер не почистит кэш руками — версия на mtime
+    # этих двух файлов меняет query-строку автоматически при любом деплое,
+    # где они изменились, без ручного бампа номера версии.
+    mtimes = (
+        (STATIC_DIR / "map.js").stat().st_mtime,
+        (STATIC_DIR / "style.css").stat().st_mtime,
+    )
+    return str(int(max(mtimes)))
+
+
 async def map_page(request: web.Request) -> web.Response:
     html_path = STATIC_DIR / "index.html"
-    return web.Response(text=html_path.read_text(encoding="utf-8"), content_type="text/html")
+    html = html_path.read_text(encoding="utf-8")
+    version = _asset_version()
+    html = html.replace("/static/style.css\"", f"/static/style.css?v={version}\"")
+    html = html.replace("/static/map.js\"", f"/static/map.js?v={version}\"")
+    return web.Response(text=html, content_type="text/html")
 
 
 def build_web_app() -> web.Application:
