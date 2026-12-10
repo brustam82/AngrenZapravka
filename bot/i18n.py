@@ -72,6 +72,11 @@ BUTTONS = {
     "fav_remove": {"uz": "⭐ Sevimlida", "ru": "⭐ В избранном"},
     "share": {"uz": "📤 Ulashish", "ru": "📤 Поделиться"},
     "favorites": {"uz": "⭐ Sevimlilar", "ru": "⭐ Избранное"},
+    "notifications": {"uz": "🔔 Bildirishnomalar", "ru": "🔔 Уведомления"},
+    "notify_label_available": {"uz": "⛽ Gaz paydo bo'ldi", "ru": "⛽ Появилось топливо"},
+    "notify_label_closed": {"uz": "🔴 Zapravka yopildi", "ru": "🔴 Заправка закрылась"},
+    "notify_label_queue": {"uz": "🟣 Navbat o'zgardi", "ru": "🟣 Изменилась очередь"},
+    "notify_label_price": {"uz": "💵 Narx o'zgardi", "ru": "💵 Изменилась цена"},
     "skip": {"uz": "➡️ O'tkazib yuborish", "ru": "➡️ Пропустить"},
     "map": {"uz": "🗺 Xarita", "ru": "🗺 Карта"},
     "map_open_telegram": {"uz": "📱 Telegram ichida ochish", "ru": "📱 Открыть в Telegram"},
@@ -631,6 +636,50 @@ TEXTS = {
             "🔔 Хорошая новость! На избранной заправке снова есть газ — "
             "успейте, пока есть!\n\n"
             "⛽ <b>{name}</b> — <b>{status}</b>"
+        ),
+    },
+    "notifications_menu_title": {
+        "uz": (
+            "🔔 <b>Bildirishnomalar</b>\n\n"
+            "Sevimli zapravkalaringizda nima bo'lganda xabar yuboraylik? "
+            "<i>(✅ — yoqilgan, ⬜ — o'chirilgan)</i>"
+        ),
+        "ru": (
+            "🔔 <b>Уведомления</b>\n\n"
+            "О каких событиях на избранных заправках сообщать? "
+            "<i>(✅ — включено, ⬜ — выключено)</i>"
+        ),
+    },
+    "notify_on": {"uz": "🔔 Yoqildi", "ru": "🔔 Включено"},
+    "notify_off": {"uz": "🔕 O'chirildi", "ru": "🔕 Выключено"},
+    "notify_closed_text": {
+        "uz": (
+            "🔔 Sevimli zapravkangiz yopildi.\n\n"
+            "⛽ <b>{name}</b> — <b>{status}</b>"
+        ),
+        "ru": (
+            "🔔 Избранная заправка закрылась.\n\n"
+            "⛽ <b>{name}</b> — <b>{status}</b>"
+        ),
+    },
+    "notify_queue_changed": {
+        "uz": (
+            "🔔 Sevimli zapravkangizda navbat o'zgardi.\n\n"
+            "⛽ <b>{name}</b> — {queue}"
+        ),
+        "ru": (
+            "🔔 На избранной заправке изменилась очередь.\n\n"
+            "⛽ <b>{name}</b> — {queue}"
+        ),
+    },
+    "notify_price_changed": {
+        "uz": (
+            "🔔 Sevimli zapravkangizda narx o'zgardi.\n\n"
+            "⛽ <b>{name}</b> — <code>{price}</code> so'm/litr"
+        ),
+        "ru": (
+            "🔔 На избранной заправке изменилась цена.\n\n"
+            "⛽ <b>{name}</b> — <code>{price}</code> сум/л"
         ),
     },
 }

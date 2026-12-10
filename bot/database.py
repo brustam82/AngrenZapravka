@@ -68,7 +68,23 @@ STATION_NEW_COLUMNS = {
 
 USER_NEW_COLUMNS = {
     "seen_queue_tip": "INTEGER NOT NULL DEFAULT 0",
+    # Настройки уведомлений (см. 🔔 "Уведомления" в "Ещё") — каждая НЕЗАВИСИМО
+    # включается/выключается пользователем для его избранных заправок.
+    # notify_available по умолчанию ВКЛЮЧЕНА (1) — это уже бывшее поведение
+    # _notify_favorites, оставляем его как есть для всех существующих
+    # пользователей. Остальные три — новые типы событий, по умолчанию
+    # выключены (0), чтобы не начать спамить никого без явного согласия.
+    "notify_available": "INTEGER NOT NULL DEFAULT 1",
+    "notify_closed": "INTEGER NOT NULL DEFAULT 0",
+    "notify_queue": "INTEGER NOT NULL DEFAULT 0",
+    "notify_price": "INTEGER NOT NULL DEFAULT 0",
 }
+
+# Фиксированный набор колонок-настроек уведомлений — используется и как
+# "белый список" допустимых значений `field` при подстановке имени колонки
+# в SQL (toggle_notification_setting/get_favorite_user_ids_with_setting),
+# и как единый источник правды о том, какие типы уведомлений вообще есть.
+NOTIFY_FIELDS = ("notify_available", "notify_closed", "notify_queue", "notify_price")
 
 # Список допустимых fuel_type расширился (добавлен 'ai95' — АИ-95, отдельно
 # от АИ-92). У уже развёрнутой базы CHECK-constraint из SCHEMA выше не
@@ -377,6 +393,56 @@ async def get_user_favorite_ids(user_id: int) -> set[int]:
 async def get_favorite_user_ids(station_id: int) -> list[int]:
     pool = await _get_pool()
     rows = await pool.fetch("SELECT user_id FROM favorites WHERE station_id = $1", station_id)
+    return [row["user_id"] for row in rows]
+
+
+async def get_notification_settings(user_id: int) -> dict[str, bool]:
+    pool = await _get_pool()
+    row = await pool.fetchrow(
+        f"SELECT {', '.join(NOTIFY_FIELDS)} FROM users WHERE user_id = $1", user_id
+    )
+    if not row:
+        # Строки users ещё нет — отдаём значения по умолчанию из
+        # USER_NEW_COLUMNS, не создавая строку (она появится при первом
+        # toggle_notification_setting или любом другом действии пользователя).
+        return {"notify_available": True, "notify_closed": False, "notify_queue": False, "notify_price": False}
+    return {field: bool(row[field]) for field in NOTIFY_FIELDS}
+
+
+async def toggle_notification_setting(user_id: int, field: str) -> bool:
+    """Переключает одну из NOTIFY_FIELDS для пользователя. Возвращает новое
+    значение (True — включено)."""
+    if field not in NOTIFY_FIELDS:
+        raise ValueError(f"unknown notification field: {field}")
+    pool = await _get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute(
+                "INSERT INTO users (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+                user_id,
+            )
+            row = await conn.fetchrow(f"SELECT {field} FROM users WHERE user_id = $1", user_id)
+            new_value = 0 if row[field] else 1
+            await conn.execute(
+                f"UPDATE users SET {field} = $1 WHERE user_id = $2", new_value, user_id
+            )
+    return bool(new_value)
+
+
+async def get_favorite_user_ids_with_setting(station_id: int, field: str) -> list[int]:
+    """Как get_favorite_user_ids, но только те, у кого включена настройка
+    `field` (одна из NOTIFY_FIELDS)."""
+    if field not in NOTIFY_FIELDS:
+        raise ValueError(f"unknown notification field: {field}")
+    pool = await _get_pool()
+    rows = await pool.fetch(
+        f"""
+        SELECT f.user_id FROM favorites f
+        JOIN users u ON u.user_id = f.user_id
+        WHERE f.station_id = $1 AND u.{field} = 1
+        """,
+        station_id,
+    )
     return [row["user_id"] for row in rows]
 
 

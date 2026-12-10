@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery, Message
 
 from bot.database import (
     get_all_stations,
-    get_favorite_user_ids,
+    get_favorite_user_ids_with_setting,
     get_or_create_user_language,
     get_station,
     get_user_marks_count,
@@ -17,7 +17,8 @@ from bot.database import (
     update_station_status,
 )
 from bot.geo import haversine_km
-from bot.i18n import FUEL_LABELS, STATUS_LABELS, get_title, is_button, step, t
+from bot.handlers.status import _format_price
+from bot.i18n import FUEL_LABELS, QUEUE_LABELS, STATUS_LABELS, get_title, is_button, step, t
 from bot.keyboards import (
     benzin_grade_keyboard,
     fuel_group_keyboard,
@@ -285,6 +286,8 @@ async def _finalize_status_update(
     old_effective_status = (
         "no_data" if (station.is_stale() or station.status == "unknown") else station.status
     )
+    old_queue_size = station.queue_size
+    old_price = station.price
 
     previous_views, _is_confirmation = await update_station_status(
         station_id, status_key, user_id, queue_size=queue_size, price=price
@@ -304,19 +307,50 @@ async def _finalize_status_update(
     text += f"\n\n{t('share_suggest', lang)}"
     await answer(text, reply_markup=share_suggest_keyboard(station_id, lang))
 
+    # Каждый тип события — своя настройка (см. 🔔 "Уведомления" в "Ещё",
+    # NOTIFY_FIELDS в database.py): пользователь мог включить только часть
+    # из них, поэтому проверяем условие для каждого отдельно, а фильтрацию
+    # по настройке делает get_favorite_user_ids_with_setting внутри.
     if old_effective_status in NO_GAS_STATUSES and status_key in GAS_AVAILABLE_STATUSES:
         asyncio.create_task(
-            _notify_favorites(bot, station_id, station.name, status_key, reporter_id=user_id)
+            _notify_status_event(
+                bot, station_id, station.name, status_key, "notify_available",
+                "favorite_notification", reporter_id=user_id,
+            )
+        )
+
+    if status_key == "closed" and old_effective_status != "closed":
+        asyncio.create_task(
+            _notify_status_event(
+                bot, station_id, station.name, status_key, "notify_closed",
+                "notify_closed_text", reporter_id=user_id,
+            )
+        )
+
+    if queue_size and queue_size != old_queue_size:
+        asyncio.create_task(
+            _notify_queue_change(bot, station_id, station.name, queue_size, reporter_id=user_id)
+        )
+
+    if price is not None and price != old_price:
+        asyncio.create_task(
+            _notify_price_change(bot, station_id, station.name, price, reporter_id=user_id)
         )
 
 
-async def _notify_favorites(
-    bot: Bot, station_id: int, station_name: str, status_key: str, reporter_id: int
+async def _notify_status_event(
+    bot: Bot,
+    station_id: int,
+    station_name: str,
+    status_key: str,
+    field: str,
+    text_key: str,
+    reporter_id: int,
 ) -> None:
-    """Фоновая рассылка подписчикам избранного — запускается через
-    asyncio.create_task, чтобы не задерживать ответ бота водителю, который
-    только что отметил статус."""
-    user_ids = await get_favorite_user_ids(station_id)
+    """Фоновая рассылка подписчикам избранного, у которых включена настройка
+    `field` — запускается через asyncio.create_task, чтобы не задерживать
+    ответ бота водителю, который только что отметил статус."""
+    user_ids = await get_favorite_user_ids_with_setting(station_id, field)
     for uid in user_ids:
         if uid == reporter_id:
             continue
@@ -325,10 +359,54 @@ async def _notify_favorites(
             await bot.send_message(
                 uid,
                 t(
-                    "favorite_notification",
+                    text_key,
                     user_lang,
                     name=esc(station_name),
                     status=STATUS_LABELS[status_key][user_lang],
+                ),
+            )
+        except Exception:
+            continue
+
+
+async def _notify_queue_change(
+    bot: Bot, station_id: int, station_name: str, queue_size: str, reporter_id: int
+) -> None:
+    user_ids = await get_favorite_user_ids_with_setting(station_id, "notify_queue")
+    for uid in user_ids:
+        if uid == reporter_id:
+            continue
+        try:
+            user_lang = await get_or_create_user_language(uid)
+            await bot.send_message(
+                uid,
+                t(
+                    "notify_queue_changed",
+                    user_lang,
+                    name=esc(station_name),
+                    queue=QUEUE_LABELS[queue_size][user_lang],
+                ),
+            )
+        except Exception:
+            continue
+
+
+async def _notify_price_change(
+    bot: Bot, station_id: int, station_name: str, price: float, reporter_id: int
+) -> None:
+    user_ids = await get_favorite_user_ids_with_setting(station_id, "notify_price")
+    for uid in user_ids:
+        if uid == reporter_id:
+            continue
+        try:
+            user_lang = await get_or_create_user_language(uid)
+            await bot.send_message(
+                uid,
+                t(
+                    "notify_price_changed",
+                    user_lang,
+                    name=esc(station_name),
+                    price=_format_price(price),
                 ),
             )
         except Exception:

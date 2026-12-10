@@ -36,14 +36,17 @@ def main_menu(lang: str) -> ReplyKeyboardMarkup:
 
 def more_menu(lang: str) -> InlineKeyboardMarkup:
     dest_lang = other_lang(lang)
-    # Два ряда по смыслу: "моё" (избранное, вклад) выше, "мета" (справка,
-    # язык) ниже — не больше 2 кнопок в ряду.
+    # Три ряда по смыслу: "моё" (избранное, вклад) выше, "мета" (справка,
+    # язык) ниже — не больше 2 кнопок в ряду. "Уведомления" — отдельный ряд:
+    # не пара ни "моему" (это настройка, не личный прогресс), ни "мета"
+    # (это не про сам бот) — один на всю ширину.
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 InlineKeyboardButton(text=btn("favorites", lang), callback_data="more:favorites"),
                 InlineKeyboardButton(text=btn("profile", lang), callback_data="more:profile"),
             ],
+            [InlineKeyboardButton(text=btn("notifications", lang), callback_data="more:notifications")],
             [
                 InlineKeyboardButton(text=btn("how", lang), callback_data="more:how"),
                 InlineKeyboardButton(text=LANG_NAMES[dest_lang], callback_data="more:lang"),
@@ -223,6 +226,30 @@ def favorites_toggle_keyboard(
                     )
                 ]
             )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def notifications_settings_keyboard(settings: dict[str, bool], lang: str) -> InlineKeyboardMarkup:
+    # Один переключатель на ряд — это настройки, а не выбор одного варианта
+    # из многих, каждая строка независима от остальных (ср. yes_no_keyboard,
+    # где кнопки взаимоисключающие).
+    rows_spec = [
+        ("notify_available", "notify_label_available"),
+        ("notify_closed", "notify_label_closed"),
+        ("notify_queue", "notify_label_queue"),
+        ("notify_price", "notify_label_price"),
+    ]
+    rows = []
+    for field, label_key in rows_spec:
+        mark = "✅" if settings.get(field) else "⬜"
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"{mark} {btn(label_key, lang)}",
+                    callback_data=f"notif_toggle:{field}",
+                )
+            ]
+        )
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
