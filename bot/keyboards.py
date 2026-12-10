@@ -5,9 +5,18 @@ from aiogram.types import (
     ReplyKeyboardMarkup,
 )
 
-from bot.config import FUEL_TYPES, STATUSES
+from bot.config import FUEL_GROUP_MEMBERS, FUEL_GROUPS, FUEL_TYPES, STATUSES
 from bot.database import Station
-from bot.i18n import FUEL_LABELS, LANG_NAMES, QUEUE_LABELS, STATUS_LABELS, btn, other_lang
+from bot.i18n import (
+    FUEL_GROUP_LABELS,
+    FUEL_LABELS,
+    LANG_NAMES,
+    QUEUE_LABELS,
+    STATUS_LABELS,
+    btn,
+    other_lang,
+    status_dot,
+)
 
 
 def main_menu(lang: str) -> ReplyKeyboardMarkup:
@@ -108,11 +117,63 @@ def status_choice_keyboard(station_id: int, lang: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def fuel_type_keyboard(prefix: str, lang: str) -> InlineKeyboardMarkup:
+def fuel_type_keyboard(
+    prefix: str, lang: str, keys: tuple[str, ...] = FUEL_TYPES
+) -> InlineKeyboardMarkup:
     def _button(key: str) -> InlineKeyboardButton:
         return InlineKeyboardButton(text=FUEL_LABELS[key][lang], callback_data=f"{prefix}:{key}")
 
-    rows = [list(map(_button, FUEL_TYPES[i : i + 2])) for i in range(0, len(FUEL_TYPES), 2)]
+    rows = [list(map(_button, keys[i : i + 2])) for i in range(0, len(keys), 2)]
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def fuel_group_keyboard(prefix: str, lang: str) -> InlineKeyboardMarkup:
+    # 3 равнозначные категории верхнего уровня, короткие подписи — в один
+    # ряд (пара 2+1 намекала бы на иерархию, которой тут нет).
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=FUEL_GROUP_LABELS[g][lang], callback_data=f"{prefix}:{g}"
+                )
+                for g in FUEL_GROUPS
+            ]
+        ]
+    )
+
+
+def benzin_grade_keyboard(prefix: str, lang: str) -> InlineKeyboardMarkup:
+    # АИ-92/АИ-95 — те же 2 кнопки, что и обычный выбор топлива, просто
+    # ограниченный маркой бензина (FUEL_GROUP_MEMBERS["benzin"]).
+    return fuel_type_keyboard(prefix, lang, keys=FUEL_GROUP_MEMBERS["benzin"])
+
+
+def yes_no_keyboard(prefix: str, lang: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text=btn("yes", lang), callback_data=f"{prefix}:yes"),
+                InlineKeyboardButton(text=btn("no", lang), callback_data=f"{prefix}:no"),
+            ]
+        ]
+    )
+
+
+def stations_by_fuel_keyboard(
+    stations: list[Station], fuel_type: str, lang: str, prefix: str
+) -> InlineKeyboardMarkup:
+    # Статус-точка прямо на кнопке (см. status_dot в i18n.py) — пользователь
+    # видит состояние заправки ДО захода в карточку, не только после.
+    rows = [
+        [
+            InlineKeyboardButton(
+                text=f"{status_dot(s.status, s.is_stale())} {s.name}",
+                callback_data=f"{prefix}:{s.id}",
+            )
+        ]
+        for s in stations
+        if s.fuel_type == fuel_type
+    ]
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -248,14 +309,15 @@ def admin_field_keyboard(station_id: int, lang: str) -> InlineKeyboardMarkup:
 
 
 def admin_fuel_keyboard(station_id: int, lang: str) -> InlineKeyboardMarkup:
-    rows = [
-        [
-            InlineKeyboardButton(
-                text=FUEL_LABELS[key][lang], callback_data=f"admin_set_fuel:{station_id}:{key}"
-            )
-        ]
-        for key in FUEL_TYPES
-    ]
+    # Админ меняет тип ОДНОЙ уже существующей строки на любое из 4 точных
+    # значений напрямую (без шага группа→марка) — это редактирование, а не
+    # сценарий для обычного пользователя, прямой выбор здесь быстрее.
+    def _button(key: str) -> InlineKeyboardButton:
+        return InlineKeyboardButton(
+            text=FUEL_LABELS[key][lang], callback_data=f"admin_set_fuel:{station_id}:{key}"
+        )
+
+    rows = [list(map(_button, FUEL_TYPES[i : i + 2])) for i in range(0, len(FUEL_TYPES), 2)]
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 

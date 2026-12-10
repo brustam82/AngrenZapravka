@@ -17,15 +17,17 @@ from bot.database import (
     update_station_status,
 )
 from bot.geo import haversine_km
-from bot.i18n import STATUS_LABELS, get_title, is_button, step, t
+from bot.i18n import FUEL_LABELS, STATUS_LABELS, get_title, is_button, step, t
 from bot.keyboards import (
+    benzin_grade_keyboard,
+    fuel_group_keyboard,
     location_request_keyboard,
     main_menu,
     price_skip_keyboard,
     queue_size_keyboard,
     share_suggest_keyboard,
-    stations_list_keyboard,
     status_choice_keyboard,
+    stations_by_fuel_keyboard,
 )
 
 router = Router()
@@ -38,40 +40,84 @@ GAS_AVAILABLE_STATUSES = {"working", "queue"}
 
 
 class UpdateStatusForm(StatesGroup):
-    choosing = State()
+    choosing_group = State()
+    choosing_station = State()
     waiting_price = State()
 
 
 @router.message(F.text.func(lambda text: is_button("update", text)))
-async def choose_station(message: Message, state: FSMContext, lang: str) -> None:
+async def choose_group(message: Message, state: FSMContext, lang: str) -> None:
     stations = await get_all_stations()
     if not stations:
         await message.answer(t("status_empty", lang), reply_markup=main_menu(lang))
         return
 
     await state.clear()
-    await state.set_state(UpdateStatusForm.choosing)
+    await state.set_state(UpdateStatusForm.choosing_group)
     await message.answer(
-        t("choose_station_for_update", lang, step=step(1, 2, lang)),
-        reply_markup=stations_list_keyboard(stations, lang),
+        t("update_choose_fuel", lang, step=step(1, 2, lang)),
+        reply_markup=fuel_group_keyboard("upd_group", lang),
     )
-    await message.answer(
+
+
+@router.callback_query(UpdateStatusForm.choosing_group, F.data.startswith("upd_group:"))
+async def pick_group(callback: CallbackQuery, state: FSMContext, lang: str) -> None:
+    group = callback.data.split(":")[1]
+    if group == "benzin":
+        await callback.message.edit_text(
+            t("choose_benzin_grade", lang),
+            reply_markup=benzin_grade_keyboard("upd_fuel", lang),
+        )
+        await callback.answer()
+        return
+    await _show_station_pick(callback, state, lang, group)
+
+
+@router.callback_query(UpdateStatusForm.choosing_group, F.data.startswith("upd_fuel:"))
+async def pick_grade(callback: CallbackQuery, state: FSMContext, lang: str) -> None:
+    fuel_type = callback.data.split(":")[1]
+    await _show_station_pick(callback, state, lang, fuel_type)
+
+
+async def _show_station_pick(
+    callback: CallbackQuery, state: FSMContext, lang: str, fuel_type: str
+) -> None:
+    stations = [s for s in await get_all_stations() if s.fuel_type == fuel_type]
+    await state.update_data(fuel_type=fuel_type)
+    await state.set_state(UpdateStatusForm.choosing_station)
+    if not stations:
+        await callback.message.edit_text(
+            t("status_empty_fuel", lang, fuel=FUEL_LABELS[fuel_type][lang])
+        )
+        await callback.answer()
+        return
+    await callback.message.edit_text(
+        t("choose_station_for_update", lang, step=step(2, 2, lang)),
+        reply_markup=stations_by_fuel_keyboard(stations, fuel_type, lang, "select_station"),
+    )
+    await callback.message.answer(
         t("send_location_prompt", lang), reply_markup=location_request_keyboard(lang)
     )
+    await callback.answer()
 
 
-@router.message(UpdateStatusForm.choosing, F.text.func(lambda text: is_button("cancel", text)))
+@router.message(UpdateStatusForm.choosing_station, F.text.func(lambda text: is_button("cancel", text)))
 async def cancel_update(message: Message, state: FSMContext, lang: str) -> None:
     await state.clear()
     await message.answer(t("cancelled", lang), reply_markup=main_menu(lang))
 
 
-@router.message(UpdateStatusForm.choosing, F.location)
+@router.message(UpdateStatusForm.choosing_station, F.location)
 async def nearest_for_update(message: Message, state: FSMContext, lang: str) -> None:
-    stations = await get_all_stations()
+    data = await state.get_data()
+    fuel_type = data["fuel_type"]
+    stations = [s for s in await get_all_stations() if s.fuel_type == fuel_type]
     if not stations:
         await state.clear()
-        await message.answer(t("status_empty", lang), reply_markup=main_menu(lang))
+        await message.answer(
+            t("status_empty_fuel", lang, fuel=FUEL_LABELS[fuel_type][lang]),
+            reply_markup=main_menu(lang),
+        )
         return
 
     user_lat, user_lon = message.location.latitude, message.location.longitude

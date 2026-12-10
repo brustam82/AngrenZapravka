@@ -40,10 +40,15 @@ Mini App тот же словарь можно будет отдавать на�
 🥇🥈🥉 места в ближайших, 🇺🇿/🇷🇺 язык, 📱/🌐 открыть карту (в Telegram/в
 браузере), ✏️/🗑 правка/удаление (только у администратора), 📏 расстояние,
 👇 указатель на ссылку ниже.
-Убраны как визуальный шум/дубли: 🔵 и 🟠 у типов топлива (🟠 конфликтовал
-с 🟠 статуса "мало топлива"), отдельные 🟢🟡🔴 у очереди (дублировали
+Убраны как визуальный шум/дубли: отдельные 🟢🟡🔴 у очереди (дублировали
 цвета статуса), 🚦 у вопроса про очередь (не нёс нового смысла), 💡
 (объединён с ℹ️), ⛔ (объединён с ❗️).
+
+Исключение из правила "без цветных точек у топлива" — FUEL_GROUP_LABELS
+(🔵 Metan/🟠 Propan/⛽ Benzin): это ТОЛЬКО верхний экран выбора категории
+топлива, где статус ещё не показан на экране, поэтому коллизии цвета с
+🟠 "мало топлива" там физически нет. В FUEL_LABELS (карточки, списки —
+где статус виден рядом) цветные точки по-прежнему убраны.
 """
 
 LANGS = ("uz", "ru")
@@ -78,6 +83,8 @@ BUTTONS = {
     "edit_delete": {"uz": "🗑 Zapravkani o'chirish", "ru": "🗑 Удалить заправку"},
     "confirm_delete": {"uz": "🗑 Ha, o'chirish", "ru": "🗑 Да, удалить"},
     "dispute": {"uz": "❗️ Bu unday emas", "ru": "❗️ Это не так"},
+    "yes": {"uz": "✅ Ha", "ru": "✅ Да"},
+    "no": {"uz": "➡️ Yo'q", "ru": "➡️ Нет"},
 }
 
 # Названия языков для переключателя — показываем язык, НА КОТОРЫЙ переключаем
@@ -107,6 +114,18 @@ FUEL_LABELS = {
     # Aniq marka ko'rsatiladi (umumiy "Benzin" emas) — foydalanuvchi aynan
     # qaysi benzin turi borligini bilishi kerak.
     "ai92": {"uz": "⛽ AI-92", "ru": "⛽ АИ-92"},
+    "ai95": {"uz": "⛽ AI-95", "ru": "⛽ АИ-95"},
+}
+
+# Только для верхнего экрана выбора КАТЕГОРИИ топлива (3 кнопки, см.
+# FUEL_GROUPS в bot/config.py) — на этом экране статус-цвета ещё не видны,
+# поэтому цветная точка здесь не конфликтует со статусом (в отличие от
+# FUEL_LABELS выше, которые стоят РЯДОМ со статусом на карточке/в списке —
+# там цвет намеренно убран).
+FUEL_GROUP_LABELS = {
+    "metan": {"uz": "🔵 Metan", "ru": "🔵 Метан"},
+    "propan": {"uz": "🟠 Propan", "ru": "🟠 Пропан"},
+    "benzin": {"uz": "⛽ Benzin", "ru": "⛽ Бензин"},
 }
 
 # Единственная цветовая система в боте — "светофор" статуса заправки. Именно
@@ -120,6 +139,17 @@ STATUS_LABELS = {
 }
 
 STATUS_NO_DATA = {"uz": "⚪ Yangi ma'lumot yo'q", "ru": "⚪ Нет свежих данных"}
+
+# Только сам символ статуса (без слова) — для кнопок со списком заправок,
+# чтобы статус был виден ДО захода в карточку (см. keyboards.py).
+STATUS_DOT = {"working": "🟢", "closed": "🔴", "queue": "🟡", "low_fuel": "🟠"}
+STATUS_DOT_NO_DATA = "⚪"
+
+
+def status_dot(status: str, is_stale: bool) -> str:
+    if is_stale or status not in STATUS_DOT:
+        return STATUS_DOT_NO_DATA
+    return STATUS_DOT[status]
 
 # Без собственных цветов: очередь — второстепенный факт, который шёл после
 # статуса, а 🟢🟡🔴 здесь визуально спорили с цветами самого статуса (одна
@@ -259,6 +289,26 @@ TEXTS = {
         "uz": "{step} Qaysi zapravkadasiz? Ro'yxatdan tanlang yoki joylashuvingizni yuboring.",
         "ru": "{step} На какой Вы заправке? Выберите из списка или пришлите геолокацию.",
     },
+    "status_choose_fuel": {
+        "uz": "Qaysi yoqilg'i turi kerak?",
+        "ru": "Какое топливо интересует?",
+    },
+    "update_choose_fuel": {
+        "uz": "{step} Qaysi yoqilg'i turidagi zapravkani belgilaysiz?",
+        "ru": "{step} На заправке с каким топливом Вы сейчас?",
+    },
+    "choose_benzin_grade": {
+        "uz": "⛽ Benzin turini tanlang:",
+        "ru": "⛽ Выберите вид бензина:",
+    },
+    "status_choose_station": {
+        "uz": "<b>{fuel}</b> — zapravkani tanlang:",
+        "ru": "<b>{fuel}</b> — выберите заправку:",
+    },
+    "status_empty_fuel": {
+        "uz": "😕 Hozircha <b>{fuel}</b> turidagi zapravka yo'q.",
+        "ru": "😕 Пока нет заправок с <b>{fuel}</b>.",
+    },
     "nearest_station_found": {
         "uz": "🧭 Eng yaqin zapravka:\n⛽ <b>{name}</b>",
         "ru": "🧭 Ближайшая заправка:\n⛽ <b>{name}</b>",
@@ -332,6 +382,18 @@ TEXTS = {
     "add_ask_fuel": {
         "uz": "{step} Bu yerda qanday yoqilg'i bor?",
         "ru": "{step} Какое топливо здесь есть?",
+    },
+    "add_ask_ai92": {
+        "uz": "⛽ <b>AI-92</b> bormi?",
+        "ru": "⛽ Есть <b>АИ-92</b>?",
+    },
+    "add_ask_ai95": {
+        "uz": "⛽ <b>AI-95</b> bormi?",
+        "ru": "⛽ Есть <b>АИ-95</b>?",
+    },
+    "add_benzin_need_one": {
+        "uz": "😕 Kamida bittasi bo'lishi kerak — qaytadan:",
+        "ru": "😕 Должен быть хотя бы один вид — попробуем ещё раз:",
     },
     "add_ask_location": {
         "uz": (

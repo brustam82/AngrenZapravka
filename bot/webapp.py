@@ -100,6 +100,7 @@ FUEL_PLAIN_LABELS = {
     "metan": {"uz": "Metan", "ru": "Метан"},
     "propan": {"uz": "Propan", "ru": "Пропан"},
     "ai92": {"uz": "AI-92", "ru": "АИ-92"},
+    "ai95": {"uz": "AI-95", "ru": "АИ-95"},
 }
 
 LANG_PLAIN_NAMES = {"uz": "O'zbekcha", "ru": "Русский"}

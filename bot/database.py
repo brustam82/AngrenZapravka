@@ -29,7 +29,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS stations (
     id SERIAL PRIMARY KEY,
     name TEXT NOT NULL,
-    fuel_type TEXT NOT NULL CHECK (fuel_type IN ('metan', 'propan', 'ai92')),
+    fuel_type TEXT NOT NULL CHECK (fuel_type IN ('metan', 'propan', 'ai92', 'ai95')),
     address TEXT,
     latitude DOUBLE PRECISION NOT NULL,
     longitude DOUBLE PRECISION NOT NULL,
@@ -69,6 +69,17 @@ STATION_NEW_COLUMNS = {
 USER_NEW_COLUMNS = {
     "seen_queue_tip": "INTEGER NOT NULL DEFAULT 0",
 }
+
+# Список допустимых fuel_type расширился (добавлен 'ai95' — АИ-95, отдельно
+# от АИ-92). У уже развёрнутой базы CHECK-constraint из SCHEMA выше не
+# применяется повторно (CREATE TABLE IF NOT EXISTS её не трогает), поэтому
+# пересоздаём её явно при каждом старте. DROP IF EXISTS + ADD — идемпотентно
+# и не трогает ни одну существующую строку/значение.
+FUEL_TYPE_CHECK_MIGRATION = (
+    "ALTER TABLE stations DROP CONSTRAINT IF EXISTS stations_fuel_type_check",
+    "ALTER TABLE stations ADD CONSTRAINT stations_fuel_type_check "
+    "CHECK (fuel_type IN ('metan', 'propan', 'ai92', 'ai95'))",
+)
 
 
 async def _get_pool() -> asyncpg.Pool:
@@ -138,6 +149,8 @@ async def init_db() -> None:
             await conn.execute(f"ALTER TABLE stations ADD COLUMN IF NOT EXISTS {column} {col_type}")
         for column, col_type in USER_NEW_COLUMNS.items():
             await conn.execute(f"ALTER TABLE users ADD COLUMN IF NOT EXISTS {column} {col_type}")
+        for statement in FUEL_TYPE_CHECK_MIGRATION:
+            await conn.execute(statement)
 
 
 async def seed_if_empty(seed_rows: list[dict]) -> None:

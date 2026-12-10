@@ -9,7 +9,13 @@ from bot.config import NEAREST_RESULTS_LIMIT
 from bot.database import Station, get_all_stations, get_user_favorite_ids, record_views
 from bot.geo import haversine_km, maps_route_link
 from bot.i18n import FUEL_LABELS, STATUS_LABELS, STATUS_NO_DATA, is_button, rank_emoji, step, t
-from bot.keyboards import fuel_type_keyboard, location_request_keyboard, main_menu, station_actions_keyboard
+from bot.keyboards import (
+    benzin_grade_keyboard,
+    fuel_group_keyboard,
+    location_request_keyboard,
+    main_menu,
+    station_actions_keyboard,
+)
 
 router = Router()
 
@@ -20,23 +26,40 @@ def _address_link(station: Station) -> str:
 
 
 class NearestForm(StatesGroup):
-    waiting_fuel = State()
+    waiting_group = State()
     waiting_location = State()
 
 
 @router.message(F.text.func(lambda text: is_button("nearest", text)))
 async def choose_fuel(message: Message, state: FSMContext, lang: str) -> None:
     await state.clear()
-    await state.set_state(NearestForm.waiting_fuel)
+    await state.set_state(NearestForm.waiting_group)
     await message.answer(
         t("nearest_choose_fuel", lang, step=step(1, 2, lang)),
-        reply_markup=fuel_type_keyboard("nearest_fuel", lang),
+        reply_markup=fuel_group_keyboard("nearest_group", lang),
     )
 
 
-@router.callback_query(NearestForm.waiting_fuel, F.data.startswith("nearest_fuel:"))
-async def ask_location(callback: CallbackQuery, state: FSMContext, lang: str) -> None:
+@router.callback_query(NearestForm.waiting_group, F.data.startswith("nearest_group:"))
+async def pick_group(callback: CallbackQuery, state: FSMContext, lang: str) -> None:
+    group = callback.data.split(":")[1]
+    if group == "benzin":
+        await callback.message.edit_text(
+            t("choose_benzin_grade", lang),
+            reply_markup=benzin_grade_keyboard("nearest_fuel", lang),
+        )
+        await callback.answer()
+        return
+    await _ask_location(callback, state, lang, group)
+
+
+@router.callback_query(NearestForm.waiting_group, F.data.startswith("nearest_fuel:"))
+async def pick_grade(callback: CallbackQuery, state: FSMContext, lang: str) -> None:
     fuel_type = callback.data.split(":")[1]
+    await _ask_location(callback, state, lang, fuel_type)
+
+
+async def _ask_location(callback: CallbackQuery, state: FSMContext, lang: str, fuel_type: str) -> None:
     await state.update_data(fuel_type=fuel_type)
     await state.set_state(NearestForm.waiting_location)
     await callback.message.edit_text(

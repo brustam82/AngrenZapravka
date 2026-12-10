@@ -8,14 +8,20 @@ from aiogram.types import CallbackQuery, Message
 from bot.database import add_station
 from bot.geo import is_short_map_link, parse_location_input
 from bot.i18n import FUEL_LABELS, is_button, step, t
-from bot.keyboards import fuel_type_keyboard, location_request_keyboard, main_menu
+from bot.keyboards import (
+    fuel_group_keyboard,
+    location_request_keyboard,
+    main_menu,
+    yes_no_keyboard,
+)
 
 router = Router()
 
 
 class AddStationForm(StatesGroup):
     waiting_name = State()
-    waiting_fuel_type = State()
+    waiting_fuel_group = State()
+    waiting_benzin_grades = State()
     waiting_location = State()
 
 
@@ -33,20 +39,76 @@ async def got_name(message: Message, state: FSMContext, lang: str) -> None:
         await message.answer(t("add_name_empty", lang))
         return
     await state.update_data(name=name)
-    await state.set_state(AddStationForm.waiting_fuel_type)
+    await state.set_state(AddStationForm.waiting_fuel_group)
     await message.answer(
         t("add_ask_fuel", lang, step=step(2, 3, lang)),
-        reply_markup=fuel_type_keyboard("new_fuel", lang),
+        reply_markup=fuel_group_keyboard("new_group", lang),
     )
 
 
-@router.callback_query(AddStationForm.waiting_fuel_type, F.data.startswith("new_fuel:"))
-async def got_fuel_type(callback: CallbackQuery, state: FSMContext, lang: str) -> None:
-    fuel_key = callback.data.split(":")[1]
-    await state.update_data(fuel_type=fuel_key)
+@router.callback_query(AddStationForm.waiting_fuel_group, F.data.startswith("new_group:"))
+async def got_fuel_group(callback: CallbackQuery, state: FSMContext, lang: str) -> None:
+    group = callback.data.split(":")[1]
+    if group != "benzin":
+        await state.update_data(fuel_types=[group])
+        await _ask_location(callback, state, lang, fuel_label=FUEL_LABELS[group][lang])
+        return
+
+    # Бензин — отдельная заправка может продавать АИ-92, АИ-95 или оба сразу,
+    # поэтому вместо одного выбора спрашиваем про каждую марку отдельно и
+    # потом создаём по одной строке в stations на каждый "да" (см.
+    # _save_new_station) — без новой таблицы/миграции данных.
+    await state.update_data(fuel_types=[])
+    await state.set_state(AddStationForm.waiting_benzin_grades)
+    await callback.message.edit_text(
+        t("add_ask_ai92", lang), reply_markup=yes_no_keyboard("new_ai92", lang)
+    )
+    await callback.answer()
+
+
+@router.callback_query(AddStationForm.waiting_benzin_grades, F.data.startswith("new_ai92:"))
+async def got_ai92(callback: CallbackQuery, state: FSMContext, lang: str) -> None:
+    value = callback.data.split(":")[1]
+    fuel_types = []
+    if value == "yes":
+        fuel_types.append("ai92")
+    await state.update_data(fuel_types=fuel_types)
+    await callback.message.edit_text(
+        t("add_ask_ai95", lang), reply_markup=yes_no_keyboard("new_ai95", lang)
+    )
+    await callback.answer()
+
+
+@router.callback_query(AddStationForm.waiting_benzin_grades, F.data.startswith("new_ai95:"))
+async def got_ai95(callback: CallbackQuery, state: FSMContext, lang: str) -> None:
+    value = callback.data.split(":")[1]
+    data = await state.get_data()
+    fuel_types = list(data.get("fuel_types", []))
+    if value == "yes":
+        fuel_types.append("ai95")
+
+    if not fuel_types:
+        # На оба вопроса ответили "нет" — без хотя бы одной марки бензина
+        # станцию создавать нечего, переспрашиваем с начала пары.
+        await state.update_data(fuel_types=[])
+        await callback.message.edit_text(
+            t("add_benzin_need_one", lang) + "\n\n" + t("add_ask_ai92", lang),
+            reply_markup=yes_no_keyboard("new_ai92", lang),
+        )
+        await callback.answer()
+        return
+
+    await state.update_data(fuel_types=fuel_types)
+    fuel_label = " / ".join(FUEL_LABELS[f][lang] for f in fuel_types)
+    await _ask_location(callback, state, lang, fuel_label=fuel_label)
+
+
+async def _ask_location(
+    callback: CallbackQuery, state: FSMContext, lang: str, fuel_label: str
+) -> None:
     await state.set_state(AddStationForm.waiting_location)
     await callback.message.edit_text(
-        t("add_ask_location", lang, step=step(3, 3, lang), fuel=FUEL_LABELS[fuel_key][lang])
+        t("add_ask_location", lang, step=step(3, 3, lang), fuel=fuel_label)
     )
     await callback.message.answer(
         t("send_location_prompt", lang), reply_markup=location_request_keyboard(lang)
@@ -63,11 +125,16 @@ async def cancel_add(message: Message, state: FSMContext, lang: str) -> None:
 async def _save_new_station(message: Message, state: FSMContext, lang: str, lat: float, lng: float) -> None:
     data = await state.get_data()
     name = data["name"]
-    fuel_type = data["fuel_type"]
-    await add_station(name, fuel_type, None, lat, lng)
+    fuel_types = data["fuel_types"]
+    # Один и тот же адрес/координаты — по строке в stations на каждую марку
+    # (так уже устроена вся остальная модель: одна строка = одно топливо на
+    # одном месте, см. bot/config.py).
+    for fuel_type in fuel_types:
+        await add_station(name, fuel_type, None, lat, lng)
     await state.clear()
+    fuel_label = " / ".join(FUEL_LABELS[f][lang] for f in fuel_types)
     await message.answer(
-        t("add_done", lang, name=esc(name), fuel=FUEL_LABELS[fuel_type][lang]),
+        t("add_done", lang, name=esc(name), fuel=fuel_label),
         reply_markup=main_menu(lang),
     )
 
