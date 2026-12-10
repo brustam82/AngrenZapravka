@@ -527,3 +527,15 @@ body.festive #topbar {
 body.festive #snow {
   display: block;
 }
+
+/* Тонкий золотой кант легенды — единственный festive-акцент вне topbar/снега,
+   еле заметный (1px), чтобы не спорить с самими цветами статусов внутри. */
+body.festive #legend {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .12), 0 0 0 1px rgba(245, 165, 36, .35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #snow {
+    display: none !important;
+  }
+}

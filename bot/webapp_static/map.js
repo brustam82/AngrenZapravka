@@ -243,7 +243,10 @@
   }
 
   function renderTopbar() {
-    document.getElementById("title").textContent = i18n.map_ui.map_title[lang];
+    // ❄️ — единственный новогодний акцент в заголовке (намеренно без второй
+    // иконки/бейджа рядом — см. комментарий у body.festive в style.css).
+    document.getElementById("title").textContent =
+      (i18n.festive ? "❄️ " : "") + i18n.map_ui.map_title[lang];
     document.getElementById("lang-toggle").textContent = i18n.lang_plain_names[lang === "uz" ? "ru" : "uz"];
     document.getElementById("station-count").innerHTML = icon("fuel") + stations.length;
   }
@@ -544,7 +547,13 @@
 
   // Лёгкий декоративный снег для новогоднего слоя (festive-режим) — просто
   // падающие точки на прозрачном canvas поверх карты, без влияния на логику.
+  // Уважаем prefers-reduced-motion: для таких пользователей анимация —
+  // не эстетика, а источник дискомфорта, а сама по себе карта работает и
+  // без снега.
   function startSnow() {
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
     var canvas = document.getElementById("snow");
     var ctx = canvas.getContext("2d");
 
