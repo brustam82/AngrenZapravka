@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from html import escape as esc
 
 from aiogram import Bot, F, Router
@@ -6,6 +7,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
+from bot.config import FUEL_GROUPS, FUEL_TYPES, STATUSES
 from bot.database import (
     get_all_stations,
     get_favorite_user_ids_with_setting,
@@ -32,12 +34,21 @@ from bot.keyboards import (
 )
 
 router = Router()
+logger = logging.getLogger(__name__)
 
 # Статусы, при которых считаем, что газа на заправке по сути нет — переход
 # из любого из них в "working"/"queue" означает "газ появился" и будит
 # уведомление подписавшимся на избранное (см. _maybe_notify_favorites).
 NO_GAS_STATUSES = {"no_data", "closed", "low_fuel"}
 GAS_AVAILABLE_STATUSES = {"working", "queue"}
+
+# Допустимые значения callback_data для этого флоу — проверяем явно, а не
+# доверяем тому, что данные пришли из наших же клавиатур: callback_data
+# может прийти от любого клиента Telegram, не только от кнопки. Без этой
+# проверки "битое" значение queue_size/status долетало бы до БД и потом
+# рушило рендер всей карты у всех пользователей (см. map.js) — один
+# подделанный callback не должен быть в состоянии это сделать.
+QUEUE_VALUES = {"no", "small", "big", "skip"}
 
 
 class UpdateStatusForm(StatesGroup):
@@ -64,6 +75,9 @@ async def choose_group(message: Message, state: FSMContext, lang: str) -> None:
 @router.callback_query(UpdateStatusForm.choosing_group, F.data.startswith("upd_group:"))
 async def pick_group(callback: CallbackQuery, state: FSMContext, lang: str) -> None:
     group = callback.data.split(":")[1]
+    if group not in FUEL_GROUPS:
+        await callback.answer()
+        return
     if group == "benzin":
         await callback.message.edit_text(
             t("choose_benzin_grade", lang),
@@ -77,6 +91,9 @@ async def pick_group(callback: CallbackQuery, state: FSMContext, lang: str) -> N
 @router.callback_query(UpdateStatusForm.choosing_group, F.data.startswith("upd_fuel:"))
 async def pick_grade(callback: CallbackQuery, state: FSMContext, lang: str) -> None:
     fuel_type = callback.data.split(":")[1]
+    if fuel_type not in FUEL_TYPES:
+        await callback.answer()
+        return
     await _show_station_pick(callback, state, lang, fuel_type)
 
 
@@ -186,6 +203,9 @@ async def dispute_status(callback: CallbackQuery, lang: str) -> None:
 @router.callback_query(F.data.startswith("set_status:"))
 async def set_status(callback: CallbackQuery, lang: str) -> None:
     _, station_id_str, status_key = callback.data.split(":")
+    if status_key not in STATUSES:
+        await callback.answer()
+        return
     station_id = int(station_id_str)
     station = await get_station(station_id)
     if not station:
@@ -206,6 +226,9 @@ async def set_status(callback: CallbackQuery, lang: str) -> None:
 @router.callback_query(F.data.startswith("queue_pick:"))
 async def pick_queue(callback: CallbackQuery, state: FSMContext, lang: str) -> None:
     _, station_id_str, status_key, value = callback.data.split(":")
+    if status_key not in STATUSES or value not in QUEUE_VALUES:
+        await callback.answer()
+        return
     station_id = int(station_id_str)
 
     await state.set_state(UpdateStatusForm.waiting_price)
@@ -224,6 +247,9 @@ async def pick_queue(callback: CallbackQuery, state: FSMContext, lang: str) -> N
 @router.callback_query(F.data.startswith("price_skip:"))
 async def skip_price(callback: CallbackQuery, state: FSMContext, lang: str, bot: Bot) -> None:
     _, station_id_str, status_key, queue_value = callback.data.split(":")
+    if status_key not in STATUSES or queue_value not in QUEUE_VALUES:
+        await callback.answer()
+        return
     station_id = int(station_id_str)
     queue_size = None if queue_value == "skip" else queue_value
 
@@ -327,15 +353,42 @@ async def _finalize_status_update(
             )
         )
 
-    if queue_size and queue_size != old_queue_size:
+    # "Вау"-уведомления — только в сторону хорошей новости для водителя
+    # (очередь ПРОПАЛА / цена СНИЗИЛАСЬ), а не любое изменение: рост цены
+    # или появление очереди — не повод будить избранное пуш-уведомлением.
+    if old_queue_size in ("small", "big") and queue_size in (None, "no"):
+        asyncio.create_task(
+            _notify_queue_cleared(bot, station_id, station.name, reporter_id=user_id)
+        )
+    elif queue_size and queue_size != old_queue_size:
         asyncio.create_task(
             _notify_queue_change(bot, station_id, station.name, queue_size, reporter_id=user_id)
         )
 
-    if price is not None and price != old_price:
+    if price is not None and old_price is not None and price < old_price:
         asyncio.create_task(
             _notify_price_change(bot, station_id, station.name, price, reporter_id=user_id)
         )
+
+
+async def _broadcast(bot: Bot, user_ids: list[int], reporter_id: int, build_text) -> None:
+    """Общая рассылка для всех _notify_* — запускается через
+    asyncio.create_task, чтобы не задерживать ответ бота водителю, который
+    только что отметил статус. Раньше каждая `except Exception: continue`
+    молча проглатывала ошибку отправки — теперь хотя бы логируется (см.
+    отсутствие логирования в аудите). Пауза каждые 25 сообщений — запас
+    под лимит Bot API (30 msg/sec): при малом числе подписчиков сейчас не
+    играет роли, но не аукнется, если избранных станет на порядки больше."""
+    for i, uid in enumerate(user_ids):
+        if uid == reporter_id:
+            continue
+        try:
+            user_lang = await get_or_create_user_language(uid)
+            await bot.send_message(uid, build_text(user_lang))
+        except Exception:
+            logger.warning("notify: failed to message user_id=%s", uid, exc_info=True)
+        if (i + 1) % 25 == 0:
+            await asyncio.sleep(1)
 
 
 async def _notify_status_event(
@@ -347,67 +400,50 @@ async def _notify_status_event(
     text_key: str,
     reporter_id: int,
 ) -> None:
-    """Фоновая рассылка подписчикам избранного, у которых включена настройка
-    `field` — запускается через asyncio.create_task, чтобы не задерживать
-    ответ бота водителю, который только что отметил статус."""
     user_ids = await get_favorite_user_ids_with_setting(station_id, field)
-    for uid in user_ids:
-        if uid == reporter_id:
-            continue
-        try:
-            user_lang = await get_or_create_user_language(uid)
-            await bot.send_message(
-                uid,
-                t(
-                    text_key,
-                    user_lang,
-                    name=esc(station_name),
-                    status=STATUS_LABELS[status_key][user_lang],
-                ),
-            )
-        except Exception:
-            continue
+    await _broadcast(
+        bot,
+        user_ids,
+        reporter_id,
+        lambda user_lang: t(
+            text_key, user_lang, name=esc(station_name), status=STATUS_LABELS[status_key][user_lang]
+        ),
+    )
 
 
 async def _notify_queue_change(
     bot: Bot, station_id: int, station_name: str, queue_size: str, reporter_id: int
 ) -> None:
     user_ids = await get_favorite_user_ids_with_setting(station_id, "notify_queue")
-    for uid in user_ids:
-        if uid == reporter_id:
-            continue
-        try:
-            user_lang = await get_or_create_user_language(uid)
-            await bot.send_message(
-                uid,
-                t(
-                    "notify_queue_changed",
-                    user_lang,
-                    name=esc(station_name),
-                    queue=QUEUE_LABELS[queue_size][user_lang],
-                ),
-            )
-        except Exception:
-            continue
+    await _broadcast(
+        bot,
+        user_ids,
+        reporter_id,
+        lambda user_lang: t(
+            "notify_queue_changed", user_lang, name=esc(station_name), queue=QUEUE_LABELS[queue_size][user_lang]
+        ),
+    )
+
+
+async def _notify_queue_cleared(
+    bot: Bot, station_id: int, station_name: str, reporter_id: int
+) -> None:
+    user_ids = await get_favorite_user_ids_with_setting(station_id, "notify_queue")
+    await _broadcast(
+        bot,
+        user_ids,
+        reporter_id,
+        lambda user_lang: t("notify_queue_cleared", user_lang, name=esc(station_name)),
+    )
 
 
 async def _notify_price_change(
     bot: Bot, station_id: int, station_name: str, price: float, reporter_id: int
 ) -> None:
     user_ids = await get_favorite_user_ids_with_setting(station_id, "notify_price")
-    for uid in user_ids:
-        if uid == reporter_id:
-            continue
-        try:
-            user_lang = await get_or_create_user_language(uid)
-            await bot.send_message(
-                uid,
-                t(
-                    "notify_price_changed",
-                    user_lang,
-                    name=esc(station_name),
-                    price=_format_price(price),
-                ),
-            )
-        except Exception:
-            continue
+    await _broadcast(
+        bot,
+        user_ids,
+        reporter_id,
+        lambda user_lang: t("notify_price_changed", user_lang, name=esc(station_name), price=_format_price(price)),
+    )

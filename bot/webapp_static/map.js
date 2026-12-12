@@ -68,6 +68,11 @@
     cloudRain: '<path d="M4 14.9A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M16 14v6"/><path d="M8 14v6"/><path d="M12 16v6"/>',
     // Погода: снег
     cloudSnow: '<path d="M4 14.9A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M8 15h.01"/><path d="M8 19h.01"/><path d="M12 17h.01"/><path d="M12 21h.01"/><path d="M16 15h.01"/><path d="M16 19h.01"/>',
+    // Кнопка "моё местоположение"
+    locate: '<circle cx="12" cy="12" r="2"/><path d="M12 2v3"/><path d="M19 12h3"/><path d="M12 19v3"/><path d="M2 12h3"/>',
+    // Повторить попытку (экран ошибки загрузки)
+    refreshCw:
+      '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
   };
 
   var STATUS_ICON = {
@@ -187,7 +192,10 @@
     if (age) {
       metaRows += '<div class="station-card__meta-row">' + icon("clock") + age + "</div>";
     }
-    if (station.queue_size && !station.is_stale) {
+    // i18n.queue_plain[station.queue_size] защитно проверяем — "битое"
+    // значение (не из no/small/big, напр. подделанный callback_data) не
+    // должно рушить рендер ВСЕЙ карты через необработанное исключение.
+    if (station.queue_size && !station.is_stale && i18n.queue_plain[station.queue_size]) {
       metaRows +=
         '<div class="station-card__meta-row">' +
         icon("users") +
@@ -707,56 +715,167 @@
     return [sumLat / stations.length, sumLng / stations.length];
   }
 
-  function init() {
-    Promise.all([
+  // Telegram.WebApp.colorScheme ("light"/"dark") — читаем один раз при
+  // запуске (Mini App не переключает тему посреди сессии без перезапуска)
+  // и просто переключаем класс на body: вся тёмная палитра — в style.css
+  // (body.tg-dark ...), здесь только определение режима.
+  function applyTelegramTheme() {
+    var scheme = (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.colorScheme) || "light";
+    document.body.classList.toggle("tg-dark", scheme === "dark");
+  }
+
+  // Кастомный Leaflet-контрол "моё местоположение" — рядом со штатными
+  // +/- (Leaflet сам не умеет геолокацию, а 2ГИС/Яндекс.Карты/Google Maps
+  // показывают эту кнопку по умолчанию, см. аудит).
+  var userMarker = null;
+  function locateMe() {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      function (pos) {
+        var latlng = [pos.coords.latitude, pos.coords.longitude];
+        if (userMarker) map.removeLayer(userMarker);
+        userMarker = L.circleMarker(latlng, {
+          radius: 8,
+          color: "#2563EB",
+          weight: 3,
+          fillColor: "#60A5FA",
+          fillOpacity: 1,
+        }).addTo(map);
+        map.setView(latlng, 15);
+      },
+      function () {
+        alert(i18n.map_ui.map_locate_denied[lang]);
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  }
+
+  function addLocateControl() {
+    var LocateControl = L.Control.extend({
+      options: { position: "topleft" },
+      onAdd: function () {
+        var btn = L.DomUtil.create("button", "locate-btn");
+        btn.type = "button";
+        btn.innerHTML = icon("locate");
+        btn.title = i18n.map_ui.map_locate_me[lang];
+        L.DomEvent.on(btn, "click", function (e) {
+          L.DomEvent.stop(e);
+          locateMe();
+        });
+        return btn;
+      },
+    });
+    map.addControl(new LocateControl());
+  }
+
+  // Живые данные без перезагрузки страницы (см. аудит — раньше /api/*
+  // запрашивались только один раз при открытии): раз в REFRESH_INTERVAL_MS
+  // подтягиваем заново i18n (объявление/новости/советы тоже обновятся) и
+  // список станций, перерисовываем маркеры — вид/зум карты не трогаем.
+  var REFRESH_INTERVAL_MS = 60 * 1000;
+  function fetchData() {
+    return Promise.all([
       fetch("/api/i18n").then(function (r) {
         return r.json();
       }),
       fetch("/api/stations").then(function (r) {
         return r.json();
       }),
-    ])
+    ]);
+  }
+
+  function startAutoRefresh() {
+    setInterval(function () {
+      fetchData()
+        .then(function (results) {
+          i18n = results[0];
+          stations = results[1];
+          renderAll();
+        })
+        .catch(function () {
+          // Один неудачный опрос — не повод что-то показывать пользователю,
+          // следующий через REFRESH_INTERVAL_MS всё исправит сам.
+        });
+    }, REFRESH_INTERVAL_MS);
+  }
+
+  function showLoadError(err) {
+    var loading = document.getElementById("loading");
+    loading.innerHTML =
+      '<div class="load-error">Error: ' +
+      String(err) +
+      '<button type="button" class="load-retry-btn">' +
+      icon("refreshCw") +
+      "<span>Qayta urinish / Повторить</span>" +
+      "</button></div>";
+    loading.querySelector(".load-retry-btn").onclick = function () {
+      loading.innerHTML =
+        '<div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div>';
+      init();
+    };
+  }
+
+  function init() {
+    fetchData()
       .then(function (results) {
         i18n = results[0];
         stations = results[1];
 
+        applyTelegramTheme();
         document.body.classList.toggle("festive", i18n.festive === true);
         if (i18n.festive) {
           startSnow();
           document.getElementById("festive-art").innerHTML = festiveArtSvg();
         }
 
-        map = L.map("map", { zoomControl: true }).setView(mapCenter(), 14);
-        tagsVisible = map.getZoom() >= TAG_MIN_ZOOM;
-        map.on("zoomend", updateTagVisibility);
+        if (!map) {
+          // fitBounds по реальным станциям вместо фиксированного zoom 14 —
+          // при любом реальном разбросе точек все они видны уже на первом
+          // экране (см. аудит: mapCenter()+zoom 14 мог обрезать часть
+          // станций за кадром).
+          map = L.map("map", { zoomControl: true });
+          if (stations.length) {
+            map.fitBounds(
+              L.latLngBounds(stations.map(function (s) { return [s.lat, s.lng]; })),
+              { padding: [24, 24], maxZoom: 16 }
+            );
+          } else {
+            map.setView(mapCenter(), 14);
+          }
+          tagsVisible = map.getZoom() >= TAG_MIN_ZOOM;
+          map.on("zoomend", updateTagVisibility);
 
-        if (i18n.maptiler_key) {
-          // MapTiler (бесплатный тариф, свой API-ключ) — светлый минимали-
-          // стичный стиль на данных OSM, то есть с теми же подробными
-          // названиями улиц/махаллей, что и в обычном OSM, но без визуального
-          // шума дефолтной плитки.
-          L.tileLayer(
-            "https://api.maptiler.com/maps/basic-v2/{z}/{x}/{y}.png?key=" + i18n.maptiler_key,
-            { maxZoom: 20, attribution: "&copy; MapTiler &copy; OpenStreetMap contributors" }
-          ).addTo(map);
-        } else {
-          // Временный фоллбек, пока MAPTILER_KEY не задан (см. bot/config.py):
-          // пробовали светлый Esri "Light Gray Canvas" — выглядит чище, но
-          // для Ангрена у него почти нет подписанных улиц (данные HERE/Garmin
-          // слабо покрывают такие города). Обычная OSM-плитка менее
-          // "дорогая" на вид, зато показывает все названия как раньше —
-          // данные важнее стиля, пока нет ключа.
-          L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-            maxZoom: 19,
-            attribution: "&copy; OpenStreetMap contributors",
-          }).addTo(map);
+          if (i18n.maptiler_key) {
+            // MapTiler (бесплатный тариф, свой API-ключ) — светлый минимали-
+            // стичный стиль на данных OSM, то есть с теми же подробными
+            // названиями улиц/махаллей, что и в обычном OSM, но без визуального
+            // шума дефолтной плитки.
+            L.tileLayer(
+              "https://api.maptiler.com/maps/basic-v2/{z}/{x}/{y}.png?key=" + i18n.maptiler_key,
+              { maxZoom: 20, attribution: "&copy; MapTiler &copy; OpenStreetMap contributors" }
+            ).addTo(map);
+          } else {
+            // Временный фоллбек, пока MAPTILER_KEY не задан (см. bot/config.py):
+            // пробовали светлый Esri "Light Gray Canvas" — выглядит чище, но
+            // для Ангрена у него почти нет подписанных улиц (данные HERE/Garmin
+            // слабо покрывают такие города). Обычная OSM-плитка менее
+            // "дорогая" на вид, зато показывает все названия как раньше —
+            // данные важнее стиля, пока нет ключа.
+            L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+              maxZoom: 19,
+              attribution: "&copy; OpenStreetMap contributors",
+            }).addTo(map);
+          }
+
+          addLocateControl();
+          startAutoRefresh();
         }
 
         renderAll();
         document.getElementById("loading").style.display = "none";
       })
       .catch(function (err) {
-        document.getElementById("loading").textContent = "Error: " + err;
+        showLoadError(err);
       });
   }
 
