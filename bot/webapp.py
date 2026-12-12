@@ -75,6 +75,10 @@ MAP_UI_TEXTS = {
     "map_legend_title": {"uz": "Holat:", "ru": "Статус:"},
     "map_filter_all": {"uz": "Barchasi", "ru": "Все"},
     "map_confirmed_label": {"uz": "Tasdiqlangan", "ru": "Подтверждено"},
+    "map_brand_slogan": {
+        "uz": "Yoqilg'i doim qo'l ostida",
+        "ru": "Топливо — всегда под рукой",
+    },
 }
 
 # Mini App — единственное место, где эмодзи из bot/i18n.py (обязательные для

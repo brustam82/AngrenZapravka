@@ -72,10 +72,11 @@ html, body {
   gap: 10px;
 }
 
-/* Вторая строка topbar: слева объявления (резиновая ширина — занимают всё
-   свободное место), справа погода (фиксированная узкая колонка — см.
-   .weather-panel). Объявления пока только для водителей (прогноз/важные
-   события), но та же колонка в будущем — платный рекламный слот. */
+/* Вторая строка topbar: слева лого+слоган (или объявление от админа,
+   когда оно активно — см. .brand-slot ниже), справа погода + советы
+   (колонка в % ширины — см. .weather-panel). Левая колонка пока только
+   для брендинга/уведомлений водителям, но тот же слот в будущем — платный
+   рекламный. */
 .info-row {
   display: flex;
   align-items: flex-start;
@@ -83,10 +84,23 @@ html, body {
   margin-top: 10px;
 }
 
-.announce {
-  display: none;
+/* .brand-slot — ЛЕВАЯ половина info-row, присутствует в разметке ВСЕГДА
+   (flex: 1, не исчезает), поэтому .weather-panel справа от неё стабильно
+   держится у правого края независимо от того, есть ли активное
+   объявление. Внутри — ровно один видимый элемент одновременно:
+   .announce, когда админ его выставил (см. /announce в боте), иначе
+   .brand (лого + слоган) — переключение в renderAnnounce()/renderBrand()
+   в map.js. */
+.brand-slot {
   flex: 1;
   min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.announce {
+  display: none;
+  width: 100%;
   align-items: center;
   background: rgba(255, 255, 255, .14);
   border-radius: 10px;
@@ -94,6 +108,64 @@ html, body {
   color: #fff;
   font-size: 12.5px;
   line-height: 1.4;
+}
+
+/* Лого + слоган ресурса — занимают место объявления, когда оно не
+   выставлено. Значок — та же стеклянная "таблетка", что у weather-dial
+   (единый визуальный язык кружков в топбаре), слоган — приглушённый
+   подзаголовок под названием, тонкий treak-акцент снизу для "премиальности"
+   без лишних рамок/теней. */
+.brand {
+  display: none;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.brand__logo {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  position: relative;
+}
+
+.brand__logo::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, .25);
+}
+
+.brand__logo svg {
+  width: 19px;
+  height: 19px;
+}
+
+.brand__text {
+  min-width: 0;
+}
+
+.brand__name {
+  font-weight: 700;
+  font-size: 15px;
+  color: #fff;
+  letter-spacing: .1px;
+  white-space: nowrap;
+}
+
+.brand__slogan {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, .78);
+  margin-top: 2px;
+  letter-spacing: .1px;
 }
 
 #title {

@@ -286,10 +286,13 @@
     document.getElementById("station-count").innerHTML = icon("fuel") + stations.length;
   }
 
-  // ===== Объявления (топбар, слева от погоды) =====
+  // ===== Левая колонка топбара: объявление ИЛИ лого+слоган =====
   // Один общий слот на двух языках, управляется админом через /announce и
-  // /announce_clear (см. bot/handlers/admin.py) — не правкой кода. Блок
-  // скрыт целиком, если для текущего языка текст не задан.
+  // /announce_clear (см. bot/handlers/admin.py) — не правкой кода. Пока
+  // объявление не задано, на его месте стоит брендинг (renderBrand) —
+  // .brand-slot в CSS всегда занимает левую половину, так что эти два
+  // блока просто меняются местами внутри неё, не влияя на положение
+  // погодной колонки справа.
   function renderAnnounce() {
     var el = document.getElementById("announce");
     var text = (i18n.announce && i18n.announce[lang]) || "";
@@ -300,6 +303,12 @@
       el.textContent = "";
       el.style.display = "none";
     }
+    document.getElementById("brand").style.display = text ? "none" : "flex";
+  }
+
+  function renderBrand() {
+    document.getElementById("brand").querySelector(".brand__logo").innerHTML = icon("fuel");
+    document.getElementById("brand-slogan").textContent = i18n.map_ui.map_brand_slogan[lang];
   }
 
   // ===== Рамка с полезными советами (топбар, под прогнозом погоды) =====
@@ -665,6 +674,7 @@
 
   function renderAll() {
     renderTopbar();
+    renderBrand();
     renderAnnounce();
     renderWeather();
     renderTip();
