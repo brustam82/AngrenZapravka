@@ -79,6 +79,12 @@ MAP_UI_TEXTS = {
         "uz": "Yoqilg'i doim qo'l ostida",
         "ru": "Топливо — всегда под рукой",
     },
+    "map_locate_me": {"uz": "Mening joylashuvim", "ru": "Моё местоположение"},
+    "map_locate_denied": {
+        "uz": "Joylashuvga ruxsat berilmadi",
+        "ru": "Нет доступа к геолокации",
+    },
+    "map_retry": {"uz": "Qayta urinish", "ru": "Повторить"},
 }
 
 # Mini App — единственное место, где эмодзи из bot/i18n.py (обязательные для

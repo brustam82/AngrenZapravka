@@ -428,24 +428,80 @@ body.festive .fuel-chip.active {
   background: var(--surface);
   padding: 14px 18px;
   border-radius: 12px;
-  width: 160px;
+  width: max-content;
+  max-width: 260px;
 }
 
 .skeleton-row {
   height: 10px;
   border-radius: 6px;
   margin: 8px 0;
+  width: 160px;
   background: linear-gradient(90deg, var(--border) 25%, #F1F5F9 37%, var(--border) 63%);
   background-size: 400% 100%;
   animation: skeleton-shine 1.4s ease infinite;
 }
 
-.skeleton-row:nth-child(2) { width: 70%; }
-.skeleton-row:nth-child(3) { width: 85%; }
+.skeleton-row:nth-child(2) { width: 112px; }
+.skeleton-row:nth-child(3) { width: 136px; }
 
 @keyframes skeleton-shine {
   0% { background-position: 100% 50%; }
   100% { background-position: 0 50%; }
+}
+
+/* Экран ошибки загрузки (/api/* не ответили) — вместо голого "Error: ..."
+   без возможности что-то сделать (см. аудит), кнопка "Повторить" прямо
+   тут же, без выхода из Mini App. */
+.load-error {
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-align: center;
+}
+
+.load-retry-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.load-retry-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Кнопка "моё местоположение" — тот же визуальный язык, что у штатных
+   leaflet-control зум-кнопок (белый квадрат, серая иконка), просто ещё
+   один контрол в том же топ-левом углу (см. addLocateControl() в map.js). */
+.locate-btn {
+  width: 34px;
+  height: 34px;
+  background: var(--surface);
+  border: none;
+  border-radius: 4px;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, .4);
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  margin-top: 8px;
+}
+
+.locate-btn svg {
+  width: 18px;
+  height: 18px;
 }
 
 /* ===== Карточка станции (попап маркера) — station-card, см. popupHtml()
@@ -813,4 +869,47 @@ body.festive #festive-art {
 .tip-card__icon {
   flex-shrink: 0;
   font-size: 14px;
+}
+
+/* ===== Тёмная тема Telegram (body.tg-dark, см. applyTelegramTheme() в
+   map.js) — читаем Telegram.WebApp.colorScheme один раз при запуске.
+   Topbar/popup-карточки статусов и так на цветном/белом фоне с хорошим
+   контрастом в обеих темах, поэтому трогаем только то, что раньше было
+   жёстко светлым: фон страницы, поверхности (попап, легенда, #loading),
+   текст и сами тайлы карты (см. аудит — "не учитывает тему Telegram"). ===== */
+
+body.tg-dark {
+  --bg: #0F172A;
+  --surface: #1E293B;
+  --text-primary: #F1F5F9;
+  --text-secondary: #94A3B8;
+  --border: #334155;
+}
+
+/* OSM/MapTiler-тайлы заточены под светлый фон — готового бесплатного
+   тёмного стиля без своего API-ключа нет, поэтому инвертируем цвета самих
+   тайлов (классический приём для таких карт): инверсия + обратный поворот
+   тона возвращает воде/зелени правдоподобный цвет вместо негатива. */
+body.tg-dark .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(.92) contrast(.9);
+}
+
+body.tg-dark .leaflet-popup-content-wrapper,
+body.tg-dark .leaflet-popup-tip {
+  background: var(--surface);
+  color: var(--text-primary);
+}
+
+body.tg-dark #legend {
+  background: rgba(30, 41, 59, .9);
+}
+
+body.tg-dark .leaflet-bar a,
+body.tg-dark .locate-btn {
+  background: var(--surface);
+  color: var(--text-primary);
+}
+
+body.tg-dark .leaflet-bar a:hover {
+  background: var(--border);
 }
