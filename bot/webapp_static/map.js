@@ -286,18 +286,39 @@
     document.getElementById("station-count").innerHTML = icon("fuel") + stations.length;
   }
 
-  // ===== Левая колонка топбара: объявление ИЛИ лого+слоган =====
-  // Один общий слот на двух языках, управляется админом через /announce и
-  // /announce_clear (см. bot/handlers/admin.py) — не правкой кода. Пока
-  // объявление не задано, на его месте стоит брендинг (renderBrand) —
-  // .brand-slot в CSS всегда занимает левую половину, так что эти два
-  // блока просто меняются местами внутри неё, не влияя на положение
-  // погодной колонки справа.
+  // Детерминированная ротация по времени суток — сутки режутся на
+  // slotHours-часовые отрезки, индекс элемента — номер текущего отрезка по
+  // модулю длины пула: все открывшие приложение в один и тот же отрезок
+  // видят один и тот же элемент, а в следующий отрезок он сам сменится без
+  // перезагрузки (см. setInterval в конце файла). Общая для /tip_add и
+  // /news_add пулов.
+  function pickByTimeSlot(items, slotHours) {
+    if (!items || !items.length) return null;
+    var now = new Date();
+    var slot = Math.floor(now.getHours() / slotHours);
+    var dayIndex = Math.floor(now.getTime() / 86400000);
+    var idx = (dayIndex * (24 / slotHours) + slot) % items.length;
+    return items[idx];
+  }
+
+  var NEWS_SLOT_HOURS = 4; // 24 / 4 = 6 смен новости в сутки
+
+  // ===== Левая колонка топбара: объявление / новость / лого+слоган =====
+  // Приоритет сверху вниз: разовое /announce от админа (срочное, см.
+  // bot/handlers/admin.py) > ротация пула новостей о стране (/news_add) >
+  // лого+слоган (renderBrand), когда и объявления, и новостей нет.
+  // .brand-slot в CSS всегда занимает левую половину, так что эти блоки
+  // просто меняются местами внутри неё, не влияя на положение погодной
+  // колонки справа.
   function renderAnnounce() {
     var el = document.getElementById("announce");
-    var text = (i18n.announce && i18n.announce[lang]) || "";
+    var announceText = (i18n.announce && i18n.announce[lang]) || "";
+    var newsItem = announceText ? null : pickByTimeSlot(i18n.news, NEWS_SLOT_HOURS);
+    var newsText = newsItem ? newsItem[lang] || newsItem.ru || newsItem.uz : "";
+    var text = announceText || newsText;
+    var prefix = announceText ? "📢 " : "📰 ";
     if (text) {
-      el.textContent = "📢 " + text;
+      el.textContent = prefix + text;
       el.style.display = "flex";
     } else {
       el.textContent = "";
@@ -314,25 +335,16 @@
   // ===== Рамка с полезными советами (топбар, под прогнозом погоды) =====
   // Пул советов приходит с бэка (i18n.tips, см. get_all_tips() в
   // bot/database.py), пополняется админом через /tip_add — без правки
-  // кода. На фронте — просто детерминированная ротация по времени суток:
-  // сутки режутся на TIP_SLOT_HOURS-часовые отрезки, индекс совета —
-  // номер текущего отрезка по модулю длины пула, так что все открывшие
-  // приложение в один и тот же отрезок видят один совет, а в следующий
-  // отрезок он сам сменится (без перезагрузки — см. setInterval ниже).
+  // кода. Ротация — см. pickByTimeSlot() выше.
   var TIP_SLOT_HOURS = 4; // 24 / 4 = 6 смен совета в сутки
 
   function renderTip() {
     var el = document.getElementById("tip-card");
-    var tips = i18n.tips || [];
-    if (!tips.length) {
+    var tip = pickByTimeSlot(i18n.tips, TIP_SLOT_HOURS);
+    if (!tip) {
       el.style.display = "none";
       return;
     }
-    var now = new Date();
-    var slot = Math.floor(now.getHours() / TIP_SLOT_HOURS);
-    var dayIndex = Math.floor(now.getTime() / 86400000);
-    var idx = (dayIndex * (24 / TIP_SLOT_HOURS) + slot) % tips.length;
-    var tip = tips[idx];
     el.innerHTML = '<span class="tip-card__icon">💡</span><span></span>';
     el.lastElementChild.textContent = tip[lang] || tip.ru || tip.uz;
     el.style.display = "flex";

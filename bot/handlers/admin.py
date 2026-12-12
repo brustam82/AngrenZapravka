@@ -8,10 +8,13 @@ from aiogram.types import CallbackQuery, Message
 
 from bot.config import FUEL_TYPES, is_admin
 from bot.database import (
+    add_news,
     add_tip,
     clear_announcement,
+    delete_news,
     delete_station,
     delete_tip,
+    get_all_news,
     get_all_stations,
     get_all_tips,
     get_station,
@@ -45,6 +48,11 @@ class AdminAnnounceForm(StatesGroup):
 
 
 class AdminTipForm(StatesGroup):
+    waiting_ru = State()
+    waiting_uz = State()
+
+
+class AdminNewsForm(StatesGroup):
     waiting_ru = State()
     waiting_uz = State()
 
@@ -397,3 +405,78 @@ async def cmd_tip_del(message: Message, lang: str) -> None:
 
     deleted = await delete_tip(int(parts[1].strip()))
     await message.answer(t("admin_tip_deleted" if deleted else "admin_tip_not_found", lang))
+
+
+# Пул новостей/уведомлений по стране для левой колонки топбара (там же, где
+# лого/слоган или разовое /announce) — та же механика ротации по времени,
+# что и у советов (см. renderAnnounce() в map.js).
+@router.message(Command("news_add"))
+async def cmd_news_add(message: Message, state: FSMContext, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await message.answer(t("admin_not_allowed", lang))
+        return
+
+    await state.clear()
+    await state.set_state(AdminNewsForm.waiting_ru)
+    await message.answer(t("admin_news_ask_ru", lang))
+
+
+@router.message(AdminNewsForm.waiting_ru, F.text)
+async def got_news_ru(message: Message, state: FSMContext, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await state.clear()
+        return
+
+    value = (message.text or "").strip()
+    if not value:
+        return
+
+    await state.update_data(news_ru=value)
+    await state.set_state(AdminNewsForm.waiting_uz)
+    await message.answer(t("admin_news_ask_uz", lang))
+
+
+@router.message(AdminNewsForm.waiting_uz, F.text)
+async def got_news_uz(message: Message, state: FSMContext, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await state.clear()
+        return
+
+    value = (message.text or "").strip()
+    if not value:
+        return
+
+    data = await state.get_data()
+    await add_news(value, data["news_ru"])
+    await state.clear()
+    await message.answer(t("admin_news_saved", lang), reply_markup=main_menu(lang))
+
+
+@router.message(Command("news_list"))
+async def cmd_news_list(message: Message, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await message.answer(t("admin_not_allowed", lang))
+        return
+
+    items = await get_all_news()
+    if not items:
+        await message.answer(t("admin_news_list_empty", lang))
+        return
+
+    lines = [f"#{item['id']} 🇷🇺 {esc(item['ru'])}\n    🇺🇿 {esc(item['uz'])}" for item in items]
+    await message.answer("\n\n".join(lines))
+
+
+@router.message(Command("news_del"))
+async def cmd_news_del(message: Message, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await message.answer(t("admin_not_allowed", lang))
+        return
+
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) < 2 or not parts[1].strip().isdigit():
+        await message.answer(t("admin_news_del_usage", lang))
+        return
+
+    deleted = await delete_news(int(parts[1].strip()))
+    await message.answer(t("admin_news_deleted" if deleted else "admin_news_not_found", lang))

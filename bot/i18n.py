@@ -600,6 +600,34 @@ TEXTS = {
         "uz": "Foydalanish: <code>/tip_del ID</code> (ID — /tip_list ro'yxatidan).",
         "ru": "Использование: <code>/tip_del ID</code> (ID — из списка /tip_list).",
     },
+    "admin_news_ask_ru": {
+        "uz": "📰 Yangi yangilik matnini <b>rus</b> tilida yozing:",
+        "ru": "📰 Пришлите текст новости на <b>русском</b>:",
+    },
+    "admin_news_ask_uz": {
+        "uz": "📰 Endi <b>o'zbek</b> tilida yozing:",
+        "ru": "📰 Теперь пришлите текст на <b>узбекском</b>:",
+    },
+    "admin_news_saved": {
+        "uz": "✅ Yangilik qo'shildi va navbat bilan kartada ko'rinadi.",
+        "ru": "✅ Новость добавлена и будет появляться на карте по очереди.",
+    },
+    "admin_news_list_empty": {
+        "uz": "📰 Hozircha yangiliklar yo'q.",
+        "ru": "📰 Новостей пока нет.",
+    },
+    "admin_news_deleted": {
+        "uz": "🗑 Yangilik o'chirildi.",
+        "ru": "🗑 Новость удалена.",
+    },
+    "admin_news_not_found": {
+        "uz": "⚠️ Bu raqamli yangilik topilmadi.",
+        "ru": "⚠️ Новость с таким номером не найдена.",
+    },
+    "admin_news_del_usage": {
+        "uz": "Foydalanish: <code>/news_del ID</code> (ID — /news_list ro'yxatidan).",
+        "ru": "Использование: <code>/news_del ID</code> (ID — из списка /news_list).",
+    },
     "ask_queue_size": {
         "uz": "Navbat bormi? <i>(ixtiyoriy)</i>",
         "ru": "Какая очередь? <i>(необязательно)</i>",

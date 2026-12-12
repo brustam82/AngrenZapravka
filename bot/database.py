@@ -76,6 +76,17 @@ CREATE TABLE IF NOT EXISTS tips (
     tip_ru TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT now()::text
 );
+
+-- Пул новостей/уведомлений по стране для левой колонки топбара (там же,
+-- где лого/слоган или разовое /announce) — та же механика ротации по
+-- времени, что и у tips (см. renderAnnounce() в map.js). Админ управляет
+-- командами /news_add, /news_list, /news_del.
+CREATE TABLE IF NOT EXISTS news_items (
+    id SERIAL PRIMARY KEY,
+    news_uz TEXT NOT NULL,
+    news_ru TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT now()::text
+);
 """
 
 # Стартовый набор советов по экономии топлива — чтобы блок не был пустым
@@ -114,6 +125,21 @@ SEED_TIPS = [
     {
         "ru": "Планируйте маршрут заранее, чтобы избежать пробок и лишнего пробега.",
         "uz": "Tirbandliklardan va ortiqcha yurishdan qochish uchun yo‘lni oldindan rejalashtiring.",
+    },
+]
+
+# Стартовый набор новостей для левой колонки топбара — два нейтральных,
+# не привязанных к дате пункта, чтобы пул не был пустым сразу после
+# деплоя. Админ заменяет их реальными новостями из официальных каналов
+# через /news_add/ /news_del, этот список не перезатирается повторно.
+SEED_NEWS = [
+    {
+        "ru": "Следите за актуальными новостями о дорогах и топливе в официальных каналах ГУБДД и Минтранса Узбекистана.",
+        "uz": "O'zbekiston YHXBB va Transport vazirligining rasmiy kanallarida yo'llar va yoqilg'i bo'yicha so'nggi yangiliklarni kuzatib boring.",
+    },
+    {
+        "ru": "Едете в другой город? В приложении уже есть прогноз погоды на 5 дней — проверьте маршрут заранее.",
+        "uz": "Boshqa shaharga ketyapsizmi? Ilovada 5 kunlik ob-havo prognozi bor — yo'lni oldindan tekshiring.",
     },
 ]
 
@@ -229,6 +255,7 @@ async def init_db() -> None:
         for statement in FUEL_TYPE_CHECK_MIGRATION:
             await conn.execute(statement)
     await seed_tips_if_empty()
+    await seed_news_if_empty()
 
 
 async def seed_if_empty(seed_rows: list[dict]) -> None:
@@ -563,6 +590,36 @@ async def add_tip(tip_uz: str, tip_ru: str) -> None:
 async def delete_tip(tip_id: int) -> bool:
     pool = await _get_pool()
     result = await pool.execute("DELETE FROM tips WHERE id = $1", tip_id)
+    return result != "DELETE 0"
+
+
+async def seed_news_if_empty() -> None:
+    pool = await _get_pool()
+    count = await pool.fetchval("SELECT COUNT(*) FROM news_items")
+    if count > 0:
+        return
+    for item in SEED_NEWS:
+        await pool.execute(
+            "INSERT INTO news_items (news_uz, news_ru) VALUES ($1, $2)",
+            item["uz"],
+            item["ru"],
+        )
+
+
+async def get_all_news() -> list[dict]:
+    pool = await _get_pool()
+    rows = await pool.fetch("SELECT id, news_uz, news_ru FROM news_items ORDER BY id")
+    return [{"id": row["id"], "uz": row["news_uz"], "ru": row["news_ru"]} for row in rows]
+
+
+async def add_news(news_uz: str, news_ru: str) -> None:
+    pool = await _get_pool()
+    await pool.execute("INSERT INTO news_items (news_uz, news_ru) VALUES ($1, $2)", news_uz, news_ru)
+
+
+async def delete_news(news_id: int) -> bool:
+    pool = await _get_pool()
+    result = await pool.execute("DELETE FROM news_items WHERE id = $1", news_id)
     return result != "DELETE 0"
 
 
