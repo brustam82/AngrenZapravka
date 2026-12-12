@@ -73,6 +73,14 @@
     // Повторить попытку (экран ошибки загрузки)
     refreshCw:
       '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
+    // Новость категории "страна"
+    globe:
+      '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+    // Новость категории "город"
+    building2:
+      '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>',
+    // Срочное объявление админа — первая карточка карусели новостей
+    megaphone: '<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
   };
 
   var STATUS_ICON = {
@@ -286,6 +294,7 @@
   }
 
   function renderTopbar() {
+    document.querySelector(".topbar-brand__logo").innerHTML = icon("fuel");
     // ❄️ — единственный новогодний акцент в заголовке (намеренно без второй
     // иконки/бейджа рядом — см. комментарий у body.festive в style.css).
     document.getElementById("title").textContent =
@@ -309,35 +318,79 @@
     return items[idx];
   }
 
-  var NEWS_SLOT_HOURS = 4; // 24 / 4 = 6 смен новости в сутки
+  // ===== Карусель новостей (под топбаром) =====
+  // Срочное разовое /announce от админа (см. bot/handlers/admin.py), если
+  // выставлено, идёт ПЕРВОЙ карточкой с акцентным оформлением; дальше —
+  // весь пул /news_add как есть (не ротация одного элемента, а настоящая
+  // прокручиваемая лента — см. .news-carousel в style.css).
+  var CATEGORY_ICON = { fuel: "fuel", country: "globe", city: "building2" };
 
-  // ===== Левая колонка топбара: объявление / новость / лого+слоган =====
-  // Приоритет сверху вниз: разовое /announce от админа (срочное, см.
-  // bot/handlers/admin.py) > ротация пула новостей о стране (/news_add) >
-  // лого+слоган (renderBrand), когда и объявления, и новостей нет.
-  // .brand-slot в CSS всегда занимает левую половину, так что эти блоки
-  // просто меняются местами внутри неё, не влияя на положение погодной
-  // колонки справа.
-  function renderAnnounce() {
-    var el = document.getElementById("announce");
-    var announceText = (i18n.announce && i18n.announce[lang]) || "";
-    var newsItem = announceText ? null : pickByTimeSlot(i18n.news, NEWS_SLOT_HOURS);
-    var newsText = newsItem ? newsItem[lang] || newsItem.ru || newsItem.uz : "";
-    var text = announceText || newsText;
-    var prefix = announceText ? "📢 " : "📰 ";
-    if (text) {
-      el.textContent = prefix + text;
-      el.style.display = "flex";
-    } else {
-      el.textContent = "";
-      el.style.display = "none";
-    }
-    document.getElementById("brand").style.display = text ? "none" : "flex";
+  // Разрешаем ссылку в карточке только если это настоящий http(s)-URL (не
+  // javascript:/data: и т.п.), и экранируем спецсимволы перед подстановкой
+  // в атрибут href — источник данных это админ через /news_add, но лишняя
+  // защита от разметки, которая сама вставляется строкой, не повредит.
+  function safeUrl(url) {
+    if (!url || !/^https?:\/\//i.test(url)) return null;
+    return url.replace(/"/g, "%22").replace(/'/g, "%27").replace(/</g, "%3C").replace(/>/g, "%3E");
   }
 
-  function renderBrand() {
-    document.getElementById("brand").querySelector(".brand__logo").innerHTML = icon("fuel");
-    document.getElementById("brand-slogan").textContent = i18n.map_ui.map_brand_slogan[lang];
+  // "N минут/часов назад" по published_at (текстовый timestamp из Postgres,
+  // см. news_items.published_at в bot/database.py) — переиспользуем те же
+  // i18n-ключи, что и "обновлено X назад" у станций (ageText выше), чтобы
+  // не заводить отдельный перевод под семантически то же самое.
+  function newsTimeAgo(publishedAt) {
+    if (!publishedAt) return "";
+    var parsed = Date.parse(publishedAt.replace(" ", "T"));
+    if (isNaN(parsed)) return "";
+    var diffMin = Math.max(0, Math.floor((Date.now() - parsed) / 60000));
+    if (diffMin < 1) return i18n.updated_just_now[lang];
+    if (diffMin < 60) return i18n.updated_minutes_ago[lang].replace("{n}", diffMin);
+    return i18n.updated_hours_ago[lang].replace("{n}", Math.floor(diffMin / 60));
+  }
+
+  function newsCardHtml(item, urgent) {
+    var text = item[lang] || item.ru || item.uz || "";
+    var metaParts = [];
+    if (!urgent) {
+      var time = newsTimeAgo(item.published_at);
+      if (time) metaParts.push(time);
+      if (item.source) metaParts.push(escapeHtml(item.source));
+    }
+    var html = '<div class="news-card' + (urgent ? " news-card--urgent" : "") + '">';
+    html += '<div class="news-card__icon">' + icon(urgent ? "megaphone" : CATEGORY_ICON[item.category] || "globe") + "</div>";
+    html += '<div class="news-card__body">';
+    if (metaParts.length) html += '<div class="news-card__meta">' + metaParts.join(" · ") + "</div>";
+    html += '<div class="news-card__title">' + escapeHtml(text) + "</div>";
+    var url = safeUrl(item.url);
+    if (url) {
+      html +=
+        '<a class="news-card__link" target="_blank" rel="noopener" href="' +
+        url +
+        '">' +
+        i18n.map_ui.map_news_more[lang] +
+        " →</a>";
+    }
+    html += "</div></div>";
+    return html;
+  }
+
+  function renderNewsCarousel() {
+    var container = document.getElementById("news-carousel");
+    var cards = [];
+    var announceText = (i18n.announce && i18n.announce[lang]) || "";
+    if (announceText) {
+      cards.push(newsCardHtml({ ru: i18n.announce.ru, uz: i18n.announce.uz }, true));
+    }
+    (i18n.news || []).forEach(function (item) {
+      cards.push(newsCardHtml(item, false));
+    });
+    if (!cards.length) {
+      container.style.display = "none";
+      container.innerHTML = "";
+      return;
+    }
+    container.style.display = "flex";
+    container.innerHTML = cards.join("");
   }
 
   // ===== Рамка с полезными советами (топбар, под прогнозом погоды) =====
@@ -405,6 +458,12 @@
     var days = mockWeatherDays();
     var today = days[0];
 
+    // Пилюля в топбаре — компактный триггер поповера: иконка + сегодняшняя
+    // дневная температура, сам разворачиваемый прогноз — см. renderWeather
+    // ниже и .weather-popup в style.css.
+    document.getElementById("weather-pill").innerHTML =
+      icon(WEATHER_ICON[today.condition]) + "<span>" + today.day + "°</span>";
+
     document.getElementById("weather-dial").innerHTML =
       icon(WEATHER_ICON[today.condition]) +
       '<div class="weather-dial__t">↑' + today.day + "° ↓" + today.night + "°</div>";
@@ -454,16 +513,28 @@
   }
 
   // #map — position:absolute с top, который зависит от фактической высоты
-  // topbar+fuel-filter (блок погоды меняет эту высоту) — вместо константы
-  // в CSS, которая была верна только пока в topbar была одна строка.
+  // topbar + news-carousel + fuel-filter — вместо константы в CSS. Поповер
+  // погоды (#weather-popup) сюда НЕ входит: он position:absolute поверх
+  // карты и не участвует в потоке документа (см. positionWeatherPopup()).
   function syncMapOffset() {
-    var header = document.getElementById("topbar").offsetHeight + document.getElementById("fuel-filter").offsetHeight;
+    var header =
+      document.getElementById("topbar").offsetHeight +
+      document.getElementById("news-carousel").offsetHeight +
+      document.getElementById("fuel-filter").offsetHeight;
     document.getElementById("map").style.top = header + "px";
     // Leaflet кеширует размер контейнера на момент L.map(...)/последнего
     // invalidateSize() — после того, как мы меняем top (а значит, и высоту
     // контейнера), карту нужно явно попросить пересчитать размер, иначе
     // тайлы не дорисуются по новой границе.
     if (map) map.invalidateSize();
+  }
+
+  // Поповер погоды позиционируется строго под topbar (который теперь одна
+  // компактная строка, но его высота всё равно может чуть плавать — другой
+  // язык/перенос текста), а не константой в CSS.
+  function positionWeatherPopup() {
+    var topbarH = document.getElementById("topbar").offsetHeight;
+    document.getElementById("weather-popup").style.top = topbarH + 8 + "px";
   }
 
   // Верхний фильтр — всегда ровно 4 категории (Все/Метан/Пропан/Бензин),
@@ -694,14 +765,14 @@
 
   function renderAll() {
     renderTopbar();
-    renderBrand();
-    renderAnnounce();
+    renderNewsCarousel();
     renderWeather();
     renderTip();
     renderFuelFilter();
     renderLegend();
     renderMarkers();
     syncMapOffset();
+    positionWeatherPopup();
   }
 
   function mapCenter() {
@@ -939,11 +1010,28 @@
     if (i18n) renderAll();
   };
 
-  // Блок погоды может перенести слова/иконки на другую строку при смене
-  // ширины окна (поворот телефона и т.п.) — высота topbar меняется, карту
-  // нужно подвинуть/пересчитать заново.
+  // Пилюля погоды разворачивает/сворачивает поповер поверх карты (см.
+  // .weather-popup в style.css) — не меняет разметку/высоту topbar. Клик
+  // вне поповера и вне самой пилюли его закрывает.
+  document.getElementById("weather-pill").onclick = function (e) {
+    e.stopPropagation();
+    document.getElementById("weather-popup").classList.toggle("open");
+  };
+  document.addEventListener("click", function (e) {
+    var popup = document.getElementById("weather-popup");
+    if (!popup.classList.contains("open")) return;
+    if (!popup.contains(e.target)) popup.classList.remove("open");
+  });
+
+  // Заголовок/счётчик/новостная карусель могут перенести слова/карточки на
+  // другую строку при смене ширины окна (поворот телефона и т.п.) — высота
+  // topbar/карусели меняется, карту и поповер погоды нужно подвинуть/
+  // пересчитать заново.
   window.addEventListener("resize", function () {
-    if (i18n) syncMapOffset();
+    if (i18n) {
+      syncMapOffset();
+      positionWeatherPopup();
+    }
   });
 
   // Совет меняется по времени суток (см. TIP_SLOT_HOURS в renderTip) даже

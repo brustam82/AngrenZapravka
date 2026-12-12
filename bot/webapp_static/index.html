@@ -18,33 +18,30 @@
   <div id="topbar">
     <div id="festive-art" aria-hidden="true"></div>
     <div class="topbar-row">
-      <div>
-        <span id="title"></span>
-        <span id="station-count"></span>
-      </div>
-      <button id="lang-toggle" class="lang-btn"></button>
-    </div>
-    <div class="info-row">
-      <div id="brand-slot" class="brand-slot">
-        <div id="announce" class="announce"></div>
-        <div id="brand" class="brand">
-          <div class="brand__logo"></div>
-          <div class="brand__text">
-            <div class="brand__name">AngrenZapravka</div>
-            <div id="brand-slogan" class="brand__slogan"></div>
-          </div>
+      <div class="topbar-brand">
+        <div class="topbar-brand__logo"></div>
+        <div class="topbar-brand__text">
+          <div id="title"></div>
+          <div id="station-count"></div>
         </div>
       </div>
-      <div id="weather-panel" class="weather-panel">
-        <div class="weather-panel__top">
-          <div id="weather-dial" class="weather-dial"></div>
-          <div id="weather-warn" class="weather-warn"></div>
-        </div>
-        <div id="weather-days" class="weather-days"></div>
-        <div id="tip-card" class="tip-card"></div>
+      <div class="topbar-actions">
+        <button id="weather-pill" class="weather-pill" type="button"></button>
+        <button id="lang-toggle" class="lang-btn"></button>
       </div>
     </div>
   </div>
+
+  <div id="weather-popup" class="weather-popup">
+    <div class="weather-popup__top">
+      <div id="weather-dial" class="weather-dial"></div>
+      <div id="weather-warn" class="weather-warn"></div>
+    </div>
+    <div id="weather-days" class="weather-days"></div>
+    <div id="tip-card" class="tip-card"></div>
+  </div>
+
+  <div id="news-carousel" class="news-carousel"></div>
 
   <div id="fuel-filter"></div>
 

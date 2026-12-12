@@ -160,6 +160,19 @@ STATION_NEW_COLUMNS = {
     "submitted_by": "BIGINT",
 }
 
+# Расширение новостной карточки до настоящей карусели (источник/ссылка/
+# категория/время публикации) — добавлено позже исходной news_items, тем же
+# идемпотентным паттерном ALTER TABLE ... ADD COLUMN IF NOT EXISTS, что и
+# STATION_NEW_COLUMNS/USER_NEW_COLUMNS выше. category — одна из "fuel"/
+# "country"/"city" (см. CATEGORY_ICON в map.js), по умолчанию "country",
+# чтобы уже существующие (старые) записи не остались без иконки.
+NEWS_NEW_COLUMNS = {
+    "source": "TEXT",
+    "url": "TEXT",
+    "category": "TEXT NOT NULL DEFAULT 'country'",
+    "published_at": "TEXT NOT NULL DEFAULT now()::text",
+}
+
 USER_NEW_COLUMNS = {
     "seen_queue_tip": "INTEGER NOT NULL DEFAULT 0",
     # Настройки уведомлений (см. 🔔 "Уведомления" в "Ещё") — каждая НЕЗАВИСИМО
@@ -263,6 +276,8 @@ async def init_db() -> None:
             await conn.execute(f"ALTER TABLE stations ADD COLUMN IF NOT EXISTS {column} {col_type}")
         for column, col_type in USER_NEW_COLUMNS.items():
             await conn.execute(f"ALTER TABLE users ADD COLUMN IF NOT EXISTS {column} {col_type}")
+        for column, col_type in NEWS_NEW_COLUMNS.items():
+            await conn.execute(f"ALTER TABLE news_items ADD COLUMN IF NOT EXISTS {column} {col_type}")
         for statement in FUEL_TYPE_CHECK_MIGRATION:
             await conn.execute(statement)
     await seed_tips_if_empty()
@@ -653,13 +668,39 @@ async def seed_news_if_empty() -> None:
 
 async def get_all_news() -> list[dict]:
     pool = await _get_pool()
-    rows = await pool.fetch("SELECT id, news_uz, news_ru FROM news_items ORDER BY id")
-    return [{"id": row["id"], "uz": row["news_uz"], "ru": row["news_ru"]} for row in rows]
+    rows = await pool.fetch(
+        "SELECT id, news_uz, news_ru, source, url, category, published_at FROM news_items ORDER BY id"
+    )
+    return [
+        {
+            "id": row["id"],
+            "uz": row["news_uz"],
+            "ru": row["news_ru"],
+            "source": row["source"],
+            "url": row["url"],
+            "category": row["category"],
+            "published_at": row["published_at"],
+        }
+        for row in rows
+    ]
 
 
-async def add_news(news_uz: str, news_ru: str) -> None:
+async def add_news(
+    news_uz: str,
+    news_ru: str,
+    source: str | None = None,
+    url: str | None = None,
+    category: str = "country",
+) -> None:
     pool = await _get_pool()
-    await pool.execute("INSERT INTO news_items (news_uz, news_ru) VALUES ($1, $2)", news_uz, news_ru)
+    await pool.execute(
+        "INSERT INTO news_items (news_uz, news_ru, source, url, category) VALUES ($1, $2, $3, $4, $5)",
+        news_uz,
+        news_ru,
+        source,
+        url,
+        category,
+    )
 
 
 async def delete_news(news_id: int) -> bool:

@@ -75,16 +75,13 @@ MAP_UI_TEXTS = {
     "map_legend_title": {"uz": "Holat:", "ru": "Статус:"},
     "map_filter_all": {"uz": "Barchasi", "ru": "Все"},
     "map_confirmed_label": {"uz": "Tasdiqlangan", "ru": "Подтверждено"},
-    "map_brand_slogan": {
-        "uz": "Yoqilg'i doim qo'l ostida",
-        "ru": "Топливо — всегда под рукой",
-    },
     "map_locate_me": {"uz": "Mening joylashuvim", "ru": "Моё местоположение"},
     "map_locate_denied": {
         "uz": "Joylashuvga ruxsat berilmadi",
         "ru": "Нет доступа к геолокации",
     },
     "map_retry": {"uz": "Qayta urinish", "ru": "Повторить"},
+    "map_news_more": {"uz": "Batafsil", "ru": "Подробнее"},
 }
 
 # Mini App — единственное место, где эмодзи из bot/i18n.py (обязательные для
