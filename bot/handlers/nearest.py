@@ -15,9 +15,35 @@ from bot.keyboards import (
     location_request_keyboard,
     main_menu,
     station_actions_keyboard,
+    status_choice_keyboard,
 )
 
 router = Router()
+
+# "Вы рядом с избранной, а данные устарели — обновите?" — краудсорсинг-
+# вовлечение (см. аудит/бриф): раз пользователь всё равно уже прислал
+# геолокацию для поиска заправки, бесплатно проверяем заодно, нет ли
+# рядом его избранной со старыми данными, и предлагаем обновить её прямо
+# тут же (переиспользуем status_choice_keyboard — ведёт в тот же глобальный
+# flow, что и обычное "Обновить статус").
+FAVORITE_REMINDER_RADIUS_KM = 1.0
+
+
+async def _maybe_remind_stale_favorite(message: Message, lang: str, user_lat: float, user_lon: float) -> None:
+    fav_ids = await get_user_favorite_ids(message.from_user.id)
+    if not fav_ids:
+        return
+    for station in await get_all_stations():
+        if (
+            station.id in fav_ids
+            and station.is_stale()
+            and haversine_km(user_lat, user_lon, station.latitude, station.longitude) <= FAVORITE_REMINDER_RADIUS_KM
+        ):
+            await message.answer(
+                t("favorite_nearby_stale", lang, name=esc(station.name)),
+                reply_markup=status_choice_keyboard(station.id, lang),
+            )
+            return
 
 
 def _address_link(station: Station) -> str:
@@ -86,6 +112,7 @@ async def show_nearest(message: Message, state: FSMContext, lang: str) -> None:
     stations = [s for s in await get_all_stations() if s.fuel_type == fuel_type]
     fav_ids = await get_user_favorite_ids(message.from_user.id)
     user_lat, user_lon = message.location.latitude, message.location.longitude
+    await _maybe_remind_stale_favorite(message, lang, user_lat, user_lon)
 
     def distance(s: Station) -> float:
         return haversine_km(user_lat, user_lon, s.latitude, s.longitude)

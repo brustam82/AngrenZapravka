@@ -317,6 +317,17 @@ def admin_stations_keyboard(stations: list[Station], lang: str, prefix: str) -> 
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+def admin_pending_keyboard(station_id: int, lang: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text=btn("pending_approve", lang), callback_data=f"pending_ok:{station_id}"),
+                InlineKeyboardButton(text=btn("pending_reject", lang), callback_data=f"pending_no:{station_id}"),
+            ]
+        ]
+    )
+
+
 def admin_field_keyboard(station_id: int, lang: str) -> InlineKeyboardMarkup:
     # Обычные поля правки — парами по 2 в ряду. Удаление — разрушительное
     # действие, намеренно на отдельном ряду, не рядом с обычной правкой.

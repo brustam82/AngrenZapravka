@@ -61,6 +61,7 @@ async def run_bot() -> None:
     admin_commands = [
         BotCommand(command="edit", description="Zapravkani tahrirlash / Редактировать заправку"),
         BotCommand(command="delete", description="Zapravkani o'chirish / Удалить заправку"),
+        BotCommand(command="pending", description="Tekshiruv kutayotganlar / Заявки на модерации"),
         BotCommand(command="announce", description="E'lon qo'yish / Поставить объявление"),
         BotCommand(command="announce_clear", description="E'lonni o'chirish / Снять объявление"),
         BotCommand(command="tip_add", description="Maslahat qo'shish / Добавить совет"),

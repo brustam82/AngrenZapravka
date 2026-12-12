@@ -128,13 +128,16 @@ async def _save_new_station(message: Message, state: FSMContext, lang: str, lat:
     fuel_types = data["fuel_types"]
     # Один и тот же адрес/координаты — по строке в stations на каждую марку
     # (так уже устроена вся остальная модель: одна строка = одно топливо на
-    # одном месте, см. bot/config.py).
+    # одном месте, см. bot/config.py). Каждая новая заявка уходит на
+    # модерацию (is_approved=0 внутри add_station) — на карту попадает
+    # только после одобрения админом через /pending, защита от мусорных/
+    # вредных точек без проверки (см. аудит).
     for fuel_type in fuel_types:
-        await add_station(name, fuel_type, None, lat, lng)
+        await add_station(name, fuel_type, None, lat, lng, submitted_by=message.from_user.id)
     await state.clear()
     fuel_label = " / ".join(FUEL_LABELS[f][lang] for f in fuel_types)
     await message.answer(
-        t("add_done", lang, name=esc(name), fuel=fuel_label),
+        t("add_pending", lang, name=esc(name), fuel=fuel_label),
         reply_markup=main_menu(lang),
     )
 

@@ -90,6 +90,8 @@ BUTTONS = {
     "dispute": {"uz": "❗️ Bu unday emas", "ru": "❗️ Это не так"},
     "yes": {"uz": "✅ Ha", "ru": "✅ Да"},
     "no": {"uz": "➡️ Yo'q", "ru": "➡️ Нет"},
+    "pending_approve": {"uz": "✅ Tasdiqlash", "ru": "✅ Одобрить"},
+    "pending_reject": {"uz": "🗑 Rad etish", "ru": "🗑 Отклонить"},
 }
 
 # Названия языков для переключателя — показываем язык, НА КОТОРЫЙ переключаем
@@ -460,14 +462,14 @@ TEXTS = {
         "uz": "📎 orqali joylashuv yuboring, matn emas.",
         "ru": "Пришлите геолокацию через 📎, а не текст.",
     },
-    "add_done": {
+    "add_pending": {
         "uz": (
-            "✅ Rahmat!\n⛽ <b>{name}</b> (<i>{fuel}</i>) ro'yxatga qo'shildi. "
-            "Boshqa haydovchilarga foydali bo'ladi!"
+            "✅ Rahmat!\n⛽ <b>{name}</b> (<i>{fuel}</i>) tekshiruvga yuborildi. "
+            "Admin tasdiqlasa — darhol kartada paydo bo'ladi."
         ),
         "ru": (
-            "✅ Спасибо!\n⛽ <b>{name}</b> (<i>{fuel}</i>) добавлена в "
-            "список. Пригодится другим водителям!"
+            "✅ Спасибо!\n⛽ <b>{name}</b> (<i>{fuel}</i>) отправлена на "
+            "проверку. Как только админ одобрит — сразу появится на карте."
         ),
     },
     "cancelled": {
@@ -628,6 +630,40 @@ TEXTS = {
         "uz": "Foydalanish: <code>/news_del ID</code> (ID — /news_list ro'yxatidan).",
         "ru": "Использование: <code>/news_del ID</code> (ID — из списка /news_list).",
     },
+    "admin_pending_empty": {
+        "uz": "✅ Tekshiruv kutayotgan zapravka yo'q.",
+        "ru": "✅ Заявок на модерации нет.",
+    },
+    "admin_pending_item": {
+        "uz": "⛽ <b>{name}</b> (<i>{fuel}</i>)\n📍 {lat}, {lng}",
+        "ru": "⛽ <b>{name}</b> (<i>{fuel}</i>)\n📍 {lat}, {lng}",
+    },
+    "admin_pending_approved": {
+        "uz": "✅ Tasdiqlandi, kartada paydo bo'ldi.",
+        "ru": "✅ Одобрено, появилась на карте.",
+    },
+    "admin_pending_rejected": {
+        "uz": "🗑 Rad etildi va o'chirildi.",
+        "ru": "🗑 Отклонена и удалена.",
+    },
+    "station_approved_notice": {
+        "uz": "✅ Sizning <b>{name}</b> zapravkangiz tasdiqlandi — endi kartada ko'rinadi!",
+        "ru": "✅ Ваша заправка <b>{name}</b> одобрена — теперь видна на карте!",
+    },
+    "station_rejected_notice": {
+        "uz": "😔 Sizning <b>{name}</b> zapravkangiz tasdiqlanmadi. Savol bo'lsa — admin bilan bog'laning.",
+        "ru": "😔 Заявку «<b>{name}</b>» не одобрили. Если есть вопросы — напишите админу.",
+    },
+    "favorite_nearby_stale": {
+        "uz": (
+            "📍 Siz sevimli zapravkangiz <b>{name}</b> yaqinidasiz, ma'lumotlar eskirgan. "
+            "Holatni yangilaysizmi?"
+        ),
+        "ru": (
+            "📍 Вы рядом с избранной заправкой <b>{name}</b>, а данные там устарели. "
+            "Обновите статус?"
+        ),
+    },
     "ask_queue_size": {
         "uz": "Navbat bormi? <i>(ixtiyoriy)</i>",
         "ru": "Какая очередь? <i>(необязательно)</i>",
@@ -744,13 +780,23 @@ TEXTS = {
             "⛽ <b>{name}</b> — {queue}"
         ),
     },
+    "notify_queue_cleared": {
+        "uz": (
+            "🎉 Yaxshi xabar! Sevimli zapravkangizda navbat tarqaldi.\n\n"
+            "⛽ <b>{name}</b> — navbat yo'q"
+        ),
+        "ru": (
+            "🎉 Хорошая новость! На избранной заправке очередь рассосалась.\n\n"
+            "⛽ <b>{name}</b> — очереди нет"
+        ),
+    },
     "notify_price_changed": {
         "uz": (
-            "🔔 Sevimli zapravkangizda narx o'zgardi.\n\n"
+            "🎉 Yaxshi xabar! Sevimli zapravkangizda narx pasaydi.\n\n"
             "⛽ <b>{name}</b> — <code>{price}</code> so'm/litr"
         ),
         "ru": (
-            "🔔 На избранной заправке изменилась цена.\n\n"
+            "🎉 Хорошая новость! На избранной заправке снизилась цена.\n\n"
             "⛽ <b>{name}</b> — <code>{price}</code> сум/л"
         ),
     },

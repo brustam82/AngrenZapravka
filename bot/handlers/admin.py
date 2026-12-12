@@ -1,6 +1,6 @@
 from html import escape as esc
 
-from aiogram import F, Router
+from aiogram import Bot, F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -10,6 +10,7 @@ from bot.config import FUEL_TYPES, is_admin
 from bot.database import (
     add_news,
     add_tip,
+    approve_station,
     clear_announcement,
     delete_news,
     delete_station,
@@ -17,7 +18,10 @@ from bot.database import (
     get_all_news,
     get_all_stations,
     get_all_tips,
+    get_or_create_user_language,
+    get_pending_stations,
     get_station,
+    reject_station,
     set_announcement,
     update_station_field,
     update_station_location,
@@ -28,6 +32,7 @@ from bot.keyboards import (
     admin_delete_confirm_keyboard,
     admin_field_keyboard,
     admin_fuel_keyboard,
+    admin_pending_keyboard,
     admin_stations_keyboard,
     main_menu,
 )
@@ -480,3 +485,82 @@ async def cmd_news_del(message: Message, lang: str) -> None:
 
     deleted = await delete_news(int(parts[1].strip()))
     await message.answer(t("admin_news_deleted" if deleted else "admin_news_not_found", lang))
+
+
+# Модерация новых станций от обычных юзеров (см. bot/handlers/add_station.py
+# и is_approved в database.py) — заявка видна только здесь, пока админ не
+# нажмёт "Одобрить"/"Отклонить"; на публичную карту (get_all_stations)
+# не попадает до одобрения.
+@router.message(Command("pending"))
+async def cmd_pending(message: Message, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await message.answer(t("admin_not_allowed", lang))
+        return
+
+    stations = await get_pending_stations()
+    if not stations:
+        await message.answer(t("admin_pending_empty", lang))
+        return
+
+    for station in stations:
+        await message.answer(
+            t(
+                "admin_pending_item",
+                lang,
+                name=esc(station.name),
+                fuel=FUEL_LABELS[station.fuel_type][lang],
+                lat=round(station.latitude, 5),
+                lng=round(station.longitude, 5),
+            ),
+            reply_markup=admin_pending_keyboard(station.id, lang),
+        )
+
+
+@router.callback_query(F.data.startswith("pending_ok:"))
+async def pending_approve(callback: CallbackQuery, lang: str, bot: Bot) -> None:
+    if not is_admin(callback.from_user.id):
+        await callback.answer(t("admin_not_allowed", lang), show_alert=True)
+        return
+
+    station_id = int(callback.data.split(":")[1])
+    station = await get_station(station_id)
+    if not station or not await approve_station(station_id):
+        await callback.answer(t("station_not_found", lang), show_alert=True)
+        return
+
+    await callback.message.edit_text(t("admin_pending_approved", lang))
+    await callback.answer()
+    if station.submitted_by:
+        try:
+            user_lang = await get_or_create_user_language(station.submitted_by)
+            await bot.send_message(
+                station.submitted_by,
+                t("station_approved_notice", user_lang, name=esc(station.name)),
+            )
+        except Exception:
+            pass
+
+
+@router.callback_query(F.data.startswith("pending_no:"))
+async def pending_reject(callback: CallbackQuery, lang: str, bot: Bot) -> None:
+    if not is_admin(callback.from_user.id):
+        await callback.answer(t("admin_not_allowed", lang), show_alert=True)
+        return
+
+    station_id = int(callback.data.split(":")[1])
+    station = await get_station(station_id)
+    if not station or not await reject_station(station_id):
+        await callback.answer(t("station_not_found", lang), show_alert=True)
+        return
+
+    await callback.message.edit_text(t("admin_pending_rejected", lang))
+    await callback.answer()
+    if station.submitted_by:
+        try:
+            user_lang = await get_or_create_user_language(station.submitted_by)
+            await bot.send_message(
+                station.submitted_by,
+                t("station_rejected_notice", user_lang, name=esc(station.name)),
+            )
+        except Exception:
+            pass

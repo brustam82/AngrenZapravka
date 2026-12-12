@@ -151,6 +151,13 @@ STATION_NEW_COLUMNS = {
     "status_confirmed_by": "BIGINT",
     "queue_size": "TEXT",
     "price": "DOUBLE PRECISION",
+    # Модерация новых станций от обычных юзеров (см. add_station.py) — по
+    # умолчанию 1, чтобы уже существующие строки (сид-данные и всё, что
+    # было добавлено ДО этой колонки) остались видны как есть, без скрытого
+    # разового "исчезновения" половины карты после деплоя. Новые заявки от
+    # юзеров add_station() вставляет явно с is_approved=0.
+    "is_approved": "INTEGER NOT NULL DEFAULT 1",
+    "submitted_by": "BIGINT",
 }
 
 USER_NEW_COLUMNS = {
@@ -209,6 +216,8 @@ class Station:
     status_confirmed_by: int | None
     queue_size: str | None
     price: float | None
+    is_approved: bool
+    submitted_by: int | None
 
     def is_stale(self) -> bool:
         if not self.status_updated_at:
@@ -238,6 +247,8 @@ def _row_to_station(row: asyncpg.Record) -> Station:
         status_confirmed_by=row["status_confirmed_by"],
         queue_size=row["queue_size"],
         price=row["price"],
+        is_approved=bool(row["is_approved"]),
+        submitted_by=row["submitted_by"],
     )
 
 
@@ -279,9 +290,38 @@ async def seed_if_empty(seed_rows: list[dict]) -> None:
 
 
 async def get_all_stations() -> list[Station]:
+    """Только одобренные станции — то, что видят карта/боты и флоу выбора
+    станции. Заявки, ждущие модерации (is_approved=0), сюда не попадают —
+    см. get_pending_stations()/approve_station()/reject_station()."""
     pool = await _get_pool()
-    rows = await pool.fetch("SELECT * FROM stations ORDER BY fuel_type, name")
+    rows = await pool.fetch(
+        "SELECT * FROM stations WHERE is_approved = 1 ORDER BY fuel_type, name"
+    )
     return [_row_to_station(r) for r in rows]
+
+
+async def get_pending_stations() -> list[Station]:
+    pool = await _get_pool()
+    rows = await pool.fetch(
+        "SELECT * FROM stations WHERE is_approved = 0 ORDER BY id"
+    )
+    return [_row_to_station(r) for r in rows]
+
+
+async def approve_station(station_id: int) -> bool:
+    pool = await _get_pool()
+    result = await pool.execute(
+        "UPDATE stations SET is_approved = 1 WHERE id = $1 AND is_approved = 0", station_id
+    )
+    return result != "UPDATE 0"
+
+
+async def reject_station(station_id: int) -> bool:
+    pool = await _get_pool()
+    result = await pool.execute(
+        "DELETE FROM stations WHERE id = $1 AND is_approved = 0", station_id
+    )
+    return result != "DELETE 0"
 
 
 async def get_station(station_id: int) -> Station | None:
@@ -382,12 +422,16 @@ async def add_station(
     address: str | None,
     latitude: float,
     longitude: float,
+    submitted_by: int | None = None,
 ) -> int:
+    """Станция от юзера (bot/handlers/add_station.py) всегда уходит на
+    модерацию (is_approved=0) — на карту попадает только после /pending
+    одобрения админом, см. approve_station()."""
     pool = await _get_pool()
     return await pool.fetchval(
         """
-        INSERT INTO stations (name, fuel_type, address, latitude, longitude, is_placeholder)
-        VALUES ($1, $2, $3, $4, $5, 0)
+        INSERT INTO stations (name, fuel_type, address, latitude, longitude, is_placeholder, is_approved, submitted_by)
+        VALUES ($1, $2, $3, $4, $5, 0, 0, $6)
         RETURNING id
         """,
         name,
@@ -395,6 +439,7 @@ async def add_station(
         address,
         latitude,
         longitude,
+        submitted_by,
     )
 
 
