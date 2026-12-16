@@ -318,11 +318,13 @@
     return items[idx];
   }
 
-  // ===== Карусель новостей (под топбаром) =====
-  // Срочное разовое /announce от админа (см. bot/handlers/admin.py), если
-  // выставлено, идёт ПЕРВОЙ карточкой с акцентным оформлением; дальше —
-  // весь пул /news_add как есть (не ротация одного элемента, а настоящая
-  // прокручиваемая лента — см. .news-carousel в style.css).
+  // ===== Блок под топбаром =====
+  // По просьбе пользователя (2026-12-16) убрали из интерфейса саму карусель
+  // новостей (пул /news_add) — осталось только разовое срочное /announce
+  // от админа, если он его выставил (см. bot/handlers/admin.py), одной
+  // акцентной карточкой без скролла. Код карточек (newsCardHtml) и сам пул
+  // /news_add/get_all_news в базе НЕ трогали — специально, чтобы карусель
+  // можно было быстро вернуть, просто раскомментировав цикл ниже.
   var CATEGORY_ICON = { fuel: "fuel", country: "globe", city: "building2" };
 
   // Разрешаем ссылку в карточке только если это настоящий http(s)-URL (не
@@ -381,9 +383,9 @@
     if (announceText) {
       cards.push(newsCardHtml({ ru: i18n.announce.ru, uz: i18n.announce.uz }, true));
     }
-    (i18n.news || []).forEach(function (item) {
-      cards.push(newsCardHtml(item, false));
-    });
+    // Пул /news_add временно не показываем (см. комментарий выше) — чтобы
+    // вернуть карусель, раскомментировать:
+    // (i18n.news || []).forEach(function (item) { cards.push(newsCardHtml(item, false)); });
     if (!cards.length) {
       container.style.display = "none";
       container.innerHTML = "";

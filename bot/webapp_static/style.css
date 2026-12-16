@@ -896,7 +896,12 @@ body.festive .weather-popup {
   box-sizing: border-box;
 }
 
+/* Сейчас это единственная карточка, которая вообще сюда попадает (пул
+   /news_add временно не рендерится, см. renderNewsCarousel() в map.js) —
+   поэтому на всю ширину, а не долю от неё, как было в настоящей карусели. */
 .news-card--urgent {
+  flex: 1 1 100%;
+  max-width: none;
   background: linear-gradient(135deg, var(--accent), var(--accent-dark));
   border-color: transparent;
 }
