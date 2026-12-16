@@ -49,14 +49,16 @@ html, body {
   color: var(--text-primary);
 }
 
-/* #topbar — теперь ОДНА компактная строка (лого+название+счётчик слева,
-   пилюля погоды + язык справа), а не колонка с развёрнутой погодой/
-   объявлением на всю ширину, как раньше. Сам прогноз погоды переехал в
-   отдельный поповер (#weather-popup, см. ниже) — он лежит ПОВЕРХ карты и
-   не входит в поток документа, поэтому раскрытие/закрытие больше не
-   меняет высоту topbar и не "прыгает" карта (см. positionWeatherPopup() в
-   map.js). Новости — отдельная строка-карусель под topbar (.news-carousel),
-   её высота учитывается в syncMapOffset() как обычно. */
+/* #topbar — компактная строка: лого+название+счётчик слева, а справа —
+   колонка topbar-right (пилюля погоды + язык сверху, срочное /announce
+   admin'а под ними, когда оно выставлено — см. .announce-banner ниже).
+   Сам 5-дневный прогноз погоды переехал в отдельный поповер (#weather-popup)
+   — он лежит ПОВЕРХ карты и не входит в поток документа, поэтому
+   раскрытие/закрытие не меняет высоту topbar и не "прыгает" карта (см.
+   positionWeatherPopup() в map.js). А вот announce-banner — ЧАСТЬ topbar
+   (в потоке), так что его появление/исчезновение само меняет высоту
+   topbar, которую syncMapOffset() и так пересчитывает при каждом рендере —
+   отдельный учёт не нужен. */
 #topbar {
   display: flex;
   padding: 10px 16px;
@@ -69,7 +71,7 @@ html, body {
 
 .topbar-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
   width: 100%;
@@ -80,6 +82,10 @@ html, body {
   align-items: center;
   gap: 8px;
   min-width: 0;
+  /* Выравниваем оптический центр лого+названия с верхней строкой правой
+     колонки (пилюля+язык) — обе группы разной внутренней высоты, но должны
+     читаться как один ряд. */
+  padding-top: 2px;
 }
 
 .topbar-brand__logo {
@@ -112,11 +118,50 @@ html, body {
   text-overflow: ellipsis;
 }
 
+/* Правая колонка topbar: пилюля погоды + язык сверху, срочное /announce
+   под ними (если выставлено) — обе группы прижаты к правому краю, одна
+   под другой, а не разбросаны по всей ширине. */
+.topbar-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+  flex-shrink: 0;
+  max-width: 62%;
+}
+
 .topbar-actions {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+}
+
+/* Разовое срочное объявление админа (/announce, см. bot/handlers/admin.py)
+   — компактный акцентный бейдж под пилюлей погоды/языком, а не отдельная
+   полоса на всю ширину: соответствует общему "вся служебная информация —
+   у правого края" ощущению топбара. Скрыт, если ничего не выставлено. */
+.announce-banner {
+  display: none;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .16);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: left;
+}
+
+.announce-banner svg {
+  flex-shrink: 0;
+  width: 13px;
+  height: 13px;
+  margin-top: 1px;
 }
 
 /* Пилюля погоды — компактный триггер поповера (иконка + сегодняшняя
@@ -858,116 +903,6 @@ body.festive .weather-popup {
 .tip-card__icon {
   flex-shrink: 0;
   font-size: 14px;
-}
-
-/* ===== Новостная карусель (.news-carousel, см. renderNewsCarousel() в
-   map.js) — горизонтальный скролл карточек вместо одной строки текста.
-   Срочное /announce админа (если выставлено) идёт первой карточкой с
-   акцентным оформлением (.news-card--urgent), остальные — из пула
-   /news_add с иконкой категории, временем публикации, источником и
-   ссылкой "Подробнее →", если она задана. Карточки — обычные .surface,
-   поэтому тема (свет/тёмная) подхватывается сама через CSS-переменные. ===== */
-
-.news-carousel {
-  display: none;
-  gap: 8px;
-  padding: 8px 12px;
-  background: var(--bg);
-  border-bottom: 1px solid var(--border);
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  -webkit-overflow-scrolling: touch;
-}
-
-.news-carousel::-webkit-scrollbar {
-  display: none;
-}
-
-.news-card {
-  scroll-snap-align: start;
-  flex: 0 0 78%;
-  max-width: 300px;
-  display: flex;
-  gap: 8px;
-  padding: 10px 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  box-sizing: border-box;
-}
-
-/* Сейчас это единственная карточка, которая вообще сюда попадает (пул
-   /news_add временно не рендерится, см. renderNewsCarousel() в map.js) —
-   поэтому на всю ширину, а не долю от неё, как было в настоящей карусели. */
-.news-card--urgent {
-  flex: 1 1 100%;
-  max-width: none;
-  background: linear-gradient(135deg, var(--accent), var(--accent-dark));
-  border-color: transparent;
-}
-
-.news-card__icon {
-  flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: rgba(37, 99, 235, .1);
-  color: var(--accent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.news-card--urgent .news-card__icon {
-  background: rgba(255, 255, 255, .2);
-  color: #fff;
-}
-
-.news-card__icon svg {
-  width: 15px;
-  height: 15px;
-}
-
-.news-card__body {
-  min-width: 0;
-}
-
-.news-card__meta {
-  font-size: 10.5px;
-  color: var(--text-secondary);
-  margin-bottom: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.news-card--urgent .news-card__meta {
-  color: rgba(255, 255, 255, .8);
-}
-
-.news-card__title {
-  font-size: 12.5px;
-  line-height: 1.35;
-  color: var(--text-primary);
-}
-
-.news-card--urgent .news-card__title {
-  color: #fff;
-  font-weight: 600;
-}
-
-.news-card__link {
-  display: inline-block;
-  margin-top: 4px;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--accent);
-  text-decoration: none;
-}
-
-.news-card--urgent .news-card__link {
-  color: #fff;
-  text-decoration: underline;
 }
 
 /* ===== Тёмная тема Telegram (body.tg-dark, см. applyTelegramTheme() в

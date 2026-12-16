@@ -81,7 +81,6 @@ MAP_UI_TEXTS = {
         "ru": "Нет доступа к геолокации",
     },
     "map_retry": {"uz": "Qayta urinish", "ru": "Повторить"},
-    "map_news_more": {"uz": "Batafsil", "ru": "Подробнее"},
 }
 
 # Mini App — единственное место, где эмодзи из bot/i18n.py (обязательные для

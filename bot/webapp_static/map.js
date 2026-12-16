@@ -73,13 +73,7 @@
     // Повторить попытку (экран ошибки загрузки)
     refreshCw:
       '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
-    // Новость категории "страна"
-    globe:
-      '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
-    // Новость категории "город"
-    building2:
-      '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>',
-    // Срочное объявление админа — первая карточка карусели новостей
+    // Срочное объявление админа (/announce) в топбаре
     megaphone: '<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
   };
 
@@ -318,81 +312,22 @@
     return items[idx];
   }
 
-  // ===== Блок под топбаром =====
-  // По просьбе пользователя (2026-12-16) убрали из интерфейса саму карусель
-  // новостей (пул /news_add) — осталось только разовое срочное /announce
-  // от админа, если он его выставил (см. bot/handlers/admin.py), одной
-  // акцентной карточкой без скролла. Код карточек (newsCardHtml) и сам пул
-  // /news_add/get_all_news в базе НЕ трогали — специально, чтобы карусель
-  // можно было быстро вернуть, просто раскомментировав цикл ниже.
-  var CATEGORY_ICON = { fuel: "fuel", country: "globe", city: "building2" };
-
-  // Разрешаем ссылку в карточке только если это настоящий http(s)-URL (не
-  // javascript:/data: и т.п.), и экранируем спецсимволы перед подстановкой
-  // в атрибут href — источник данных это админ через /news_add, но лишняя
-  // защита от разметки, которая сама вставляется строкой, не повредит.
-  function safeUrl(url) {
-    if (!url || !/^https?:\/\//i.test(url)) return null;
-    return url.replace(/"/g, "%22").replace(/'/g, "%27").replace(/</g, "%3C").replace(/>/g, "%3E");
-  }
-
-  // "N минут/часов назад" по published_at (текстовый timestamp из Postgres,
-  // см. news_items.published_at в bot/database.py) — переиспользуем те же
-  // i18n-ключи, что и "обновлено X назад" у станций (ageText выше), чтобы
-  // не заводить отдельный перевод под семантически то же самое.
-  function newsTimeAgo(publishedAt) {
-    if (!publishedAt) return "";
-    var parsed = Date.parse(publishedAt.replace(" ", "T"));
-    if (isNaN(parsed)) return "";
-    var diffMin = Math.max(0, Math.floor((Date.now() - parsed) / 60000));
-    if (diffMin < 1) return i18n.updated_just_now[lang];
-    if (diffMin < 60) return i18n.updated_minutes_ago[lang].replace("{n}", diffMin);
-    return i18n.updated_hours_ago[lang].replace("{n}", Math.floor(diffMin / 60));
-  }
-
-  function newsCardHtml(item, urgent) {
-    var text = item[lang] || item.ru || item.uz || "";
-    var metaParts = [];
-    if (!urgent) {
-      var time = newsTimeAgo(item.published_at);
-      if (time) metaParts.push(time);
-      if (item.source) metaParts.push(escapeHtml(item.source));
-    }
-    var html = '<div class="news-card' + (urgent ? " news-card--urgent" : "") + '">';
-    html += '<div class="news-card__icon">' + icon(urgent ? "megaphone" : CATEGORY_ICON[item.category] || "globe") + "</div>";
-    html += '<div class="news-card__body">';
-    if (metaParts.length) html += '<div class="news-card__meta">' + metaParts.join(" · ") + "</div>";
-    html += '<div class="news-card__title">' + escapeHtml(text) + "</div>";
-    var url = safeUrl(item.url);
-    if (url) {
-      html +=
-        '<a class="news-card__link" target="_blank" rel="noopener" href="' +
-        url +
-        '">' +
-        i18n.map_ui.map_news_more[lang] +
-        " →</a>";
-    }
-    html += "</div></div>";
-    return html;
-  }
-
-  function renderNewsCarousel() {
-    var container = document.getElementById("news-carousel");
-    var cards = [];
-    var announceText = (i18n.announce && i18n.announce[lang]) || "";
-    if (announceText) {
-      cards.push(newsCardHtml({ ru: i18n.announce.ru, uz: i18n.announce.uz }, true));
-    }
-    // Пул /news_add временно не показываем (см. комментарий выше) — чтобы
-    // вернуть карусель, раскомментировать:
-    // (i18n.news || []).forEach(function (item) { cards.push(newsCardHtml(item, false)); });
-    if (!cards.length) {
-      container.style.display = "none";
-      container.innerHTML = "";
+  // ===== Срочное объявление админа (топбар, правая колонка) =====
+  // /announce (см. bot/handlers/admin.py) — разовый текст на экстренный
+  // случай, показывается компактным бейджем под пилюлей погоды/языком,
+  // справа (см. .announce-banner в style.css). Пул /news_add (get_all_news)
+  // в этом месте интерфейса больше не показывается — сюда выводится только
+  // announce.
+  function renderAnnounceBanner() {
+    var el = document.getElementById("announce-banner");
+    var text = (i18n.announce && i18n.announce[lang]) || "";
+    if (!text) {
+      el.style.display = "none";
+      el.innerHTML = "";
       return;
     }
-    container.style.display = "flex";
-    container.innerHTML = cards.join("");
+    el.innerHTML = icon("megaphone") + "<span>" + escapeHtml(text) + "</span>";
+    el.style.display = "flex";
   }
 
   // ===== Рамка с полезными советами (топбар, под прогнозом погоды) =====
@@ -515,13 +450,13 @@
   }
 
   // #map — position:absolute с top, который зависит от фактической высоты
-  // topbar + news-carousel + fuel-filter — вместо константы в CSS. Поповер
+  // topbar (сам меняется, когда появляется/пропадает announce-banner — см.
+  // renderAnnounceBanner) + fuel-filter — вместо константы в CSS. Поповер
   // погоды (#weather-popup) сюда НЕ входит: он position:absolute поверх
   // карты и не участвует в потоке документа (см. positionWeatherPopup()).
   function syncMapOffset() {
     var header =
       document.getElementById("topbar").offsetHeight +
-      document.getElementById("news-carousel").offsetHeight +
       document.getElementById("fuel-filter").offsetHeight;
     document.getElementById("map").style.top = header + "px";
     // Leaflet кеширует размер контейнера на момент L.map(...)/последнего
@@ -767,7 +702,7 @@
 
   function renderAll() {
     renderTopbar();
-    renderNewsCarousel();
+    renderAnnounceBanner();
     renderWeather();
     renderTip();
     renderFuelFilter();
