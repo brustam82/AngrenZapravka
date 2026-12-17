@@ -17,7 +17,13 @@ from bot.config import (
     AREA_LON,
     FUEL_GROUPS,
 )
-from bot.database import add_station, count_user_submissions_today, find_duplicate_station, get_or_create_user_language
+from bot.database import (
+    add_station,
+    count_user_submissions_today,
+    find_duplicate_station,
+    get_or_create_user_language,
+    is_banned,
+)
 from bot.geo import is_short_map_link, parse_location_input
 from bot.i18n import FUEL_LABELS, is_button, step, t
 from bot.keyboards import (
@@ -53,6 +59,9 @@ def pending_map_link(lat: float, lng: float) -> str:
 @router.message(F.text.func(lambda text: is_button("add", text)))
 async def start_add_station(message: Message, state: FSMContext, lang: str) -> None:
     await state.clear()
+    if await is_banned(message.from_user.id):
+        await message.answer(t("add_banned", lang), reply_markup=main_menu(lang))
+        return
     await state.set_state(AddStationForm.waiting_name)
     await message.answer(t("add_ask_name", lang, step=step(1, 3, lang)), reply_markup=_cancel_kb(lang))
 

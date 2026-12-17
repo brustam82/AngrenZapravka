@@ -7,7 +7,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
-from bot.config import FUEL_TYPES, is_admin
+from bot.config import FUEL_TYPES, TASHKENT_TZ, is_admin
 from bot.database import (
     add_news,
     add_tip,
@@ -21,15 +21,18 @@ from bot.database import (
     get_all_tips,
     get_or_create_user_language,
     get_pending_stations,
+    get_recent_marks,
     get_stats,
     get_station,
     reject_station,
+    revert_user_marks,
     set_announcement,
+    set_banned,
     update_station_field,
     update_station_location,
 )
 from bot.geo import is_short_map_link, parse_location_input
-from bot.i18n import FUEL_LABELS, t
+from bot.i18n import FUEL_LABELS, STATUS_DOT, t
 from bot.keyboards import (
     admin_delete_confirm_keyboard,
     admin_field_keyboard,
@@ -581,3 +584,81 @@ async def pending_reject(callback: CallbackQuery, lang: str, bot: Bot) -> None:
             )
         except Exception:
             logger.warning("could not notify submitter %s", station.submitted_by, exc_info=True)
+
+
+# ------------------------------------------------ защита от ложных отметок
+
+
+def _parse_marks_filter(arg: str) -> tuple[int | None, int | None]:
+    """'17' — заправка, 'u2001' — человек. Возвращает (station_id, user_id)."""
+    arg = arg.strip().lower()
+    if arg.startswith("u") and arg[1:].isdigit():
+        return None, int(arg[1:])
+    if arg.isdigit():
+        return int(arg), None
+    return None, None
+
+
+@router.message(Command("marks"))
+async def cmd_marks(message: Message, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await message.answer(t("admin_not_allowed", lang))
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    station_id, user_id = _parse_marks_filter(parts[1]) if len(parts) > 1 else (None, None)
+    rows = await get_recent_marks(station_id=station_id, user_id=user_id, limit=20)
+    if not rows:
+        await message.answer(t("admin_marks_empty", lang) + t("admin_marks_hint", lang))
+        return
+    lines = [t("admin_marks_header", lang)]
+    for r in rows:
+        when = r["created_at"].astimezone(TASHKENT_TZ).strftime("%d.%m %H:%M")
+        lines.append(
+            t(
+                "admin_marks_item",
+                lang,
+                time=when,
+                name=esc(r["name"] or f"#{r['station_id']}"),
+                fuel=FUEL_LABELS.get(r["fuel_type"], {}).get(lang, "?"),
+                status=STATUS_DOT.get(r["status"], "⚪"),
+                near=" 📍" if r["near"] else "",
+                src=" 🗺" if r["source"] == "map" else "",
+                user=r["user_id"],
+            )
+        )
+    lines.append(t("admin_marks_hint", lang))
+    await message.answer("\n".join(lines))
+
+
+@router.message(Command("ban"))
+async def cmd_ban(message: Message, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await message.answer(t("admin_not_allowed", lang))
+        return
+    parts = (message.text or "").split()
+    if len(parts) < 2 or not parts[1].isdigit() or (len(parts) > 2 and not parts[2].isdigit()):
+        await message.answer(t("admin_ban_usage", lang))
+        return
+    target = int(parts[1])
+    hours = min(int(parts[2]), 24 * 30) if len(parts) > 2 else 24
+    if target == message.from_user.id:
+        await message.answer(t("admin_ban_self", lang))
+        return
+    await set_banned(target, True)
+    marks, stations = await revert_user_marks(target, hours)
+    logger.warning("admin %s banned %s, reverted %s marks on %s stations", message.from_user.id, target, marks, stations)
+    await message.answer(t("admin_banned", lang, user=target, marks=marks, stations=stations))
+
+
+@router.message(Command("unban"))
+async def cmd_unban(message: Message, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await message.answer(t("admin_not_allowed", lang))
+        return
+    parts = (message.text or "").split()
+    if len(parts) < 2 or not parts[1].isdigit():
+        await message.answer(t("admin_unban_usage", lang))
+        return
+    await set_banned(int(parts[1]), False)
+    logger.warning("admin %s unbanned %s", message.from_user.id, parts[1])
+    await message.answer(t("admin_unbanned", lang, user=int(parts[1])))

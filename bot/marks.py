@@ -12,7 +12,7 @@ import logging
 from html import escape as esc
 
 from aiogram import Bot
-from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 
 from bot import database as db
 from bot.config import MARK_RADIUS_M, NEAR_VALID_MINUTES
@@ -142,6 +142,14 @@ async def after_price_change(bot: Bot, station: Station, old: float | None, new:
         logger.exception("notify price failed")
 
 
+async def _mark_blocked(user_id: int) -> None:
+    """Водитель заблокировал бота — больше не пишем ему, пока он не вернётся."""
+    try:
+        await db.set_bot_blocked(user_id)
+    except Exception:
+        logger.warning("could not mark %s as blocked", user_id, exc_info=True)
+
+
 async def _broadcast(bot: Bot, user_ids: list[int], reporter: int, key: str, station: Station, build) -> None:
     from bot.keyboards import notification_open_keyboard
 
@@ -149,16 +157,27 @@ async def _broadcast(bot: Bot, user_ids: list[int], reporter: int, key: str, sta
     for uid in user_ids:
         if uid == reporter or not db.notify_allowed(uid, key):
             continue
-        try:
-            lang = await db.get_or_create_user_language(uid)
-            await bot.send_message(uid, build(lang), reply_markup=notification_open_keyboard(station, lang))
-            sent += 1
-        except TelegramForbiddenError:
-            logger.info("notify: user %s blocked the bot", uid)
-        except TelegramRetryAfter as e:
-            await asyncio.sleep(e.retry_after)
-        except Exception:
-            logger.warning("notify: failed to message %s", uid, exc_info=True)
+        for attempt in (1, 2):
+            try:
+                lang = await db.get_or_create_user_language(uid)
+                await bot.send_message(uid, build(lang), reply_markup=notification_open_keyboard(station, lang))
+                sent += 1
+            except TelegramRetryAfter as e:
+                # Telegram просит подождать — ждём и пробуем ещё раз один раз.
+                logger.warning("notify: flood limit, sleeping %ss", e.retry_after)
+                await asyncio.sleep(e.retry_after)
+                continue
+            except TelegramForbiddenError:
+                logger.info("notify: user %s blocked the bot", uid)
+                await _mark_blocked(uid)
+            except TelegramBadRequest as e:
+                if "chat not found" in str(e).lower():
+                    await _mark_blocked(uid)
+                else:
+                    logger.warning("notify: failed to message %s: %s", uid, e)
+            except Exception:
+                logger.warning("notify: failed to message %s", uid, exc_info=True)
+            break
         if sent and sent % 25 == 0:
             await asyncio.sleep(1)
     if sent:

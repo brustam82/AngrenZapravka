@@ -11,6 +11,7 @@ API:
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import hashlib
 import hmac
@@ -23,6 +24,7 @@ from urllib.parse import parse_qsl
 import aiohttp
 from aiohttp import web
 
+from bot import alerts
 from bot import database as db
 from bot.config import (
     BOT_TOKEN,
@@ -100,7 +102,8 @@ def _station_to_json(station) -> dict:
 
 async def api_stations(request: web.Request) -> web.Response:
     try:
-        payload = [_station_to_json(s) for s in await db.get_all_stations()]
+        # Не держим водителя дольше 8 с: при сбое базы отдаём последние данные.
+        payload = [_station_to_json(s) for s in await asyncio.wait_for(db.get_all_stations(), 8)]
         _stations_cache["payload"] = payload
         return web.json_response(payload, headers={"Cache-Control": "no-store"})
     except Exception:
@@ -174,7 +177,8 @@ WEATHER_CODES = {
 
 async def api_i18n(request: web.Request) -> web.Response:
     try:
-        announce, tips = await db.get_announcement(), await db.get_all_tips()
+        announce = await asyncio.wait_for(db.get_announcement(), 5)
+        tips = await asyncio.wait_for(db.get_all_tips(), 5)
     except Exception:
         logger.warning("api_i18n: db unavailable", exc_info=True)
         announce, tips = {"uz": "", "ru": ""}, []
@@ -355,7 +359,7 @@ async def api_mark(request: web.Request) -> web.Response:
     messages = {
         "saved": "mark_saved", "confirmed": "mark_confirmed", "corrected": "mark_corrected",
         "duplicate": "mark_duplicate", "rate_limited": "mark_rate_limited", "protected": "mark_protected",
-        "not_found": "station_not_found",
+        "not_found": "station_not_found", "banned": "mark_banned",
     }
     if result.accepted:
         text = {"uz": "✅ Saqlandi, rahmat!", "ru": "✅ Сохранено, спасибо!"}[lang]
@@ -386,10 +390,29 @@ async def health(request: web.Request) -> web.Response:
     return web.Response(text="ok")
 
 
+async def health_details(request: web.Request) -> web.Response:
+    """/health: база отвечает? давно ли были сообщения от Telegram?
+    503 — если база не отвечает (для внешнего мониторинга)."""
+    try:
+        db_ok = await asyncio.wait_for(db.ping(), 10)
+    except asyncio.TimeoutError:
+        db_ok = False
+    now = time.time()
+    last = alerts.health["last_update"]
+    body = {
+        "db": "ok" if db_ok else "down",
+        "uptime_min": int((now - alerts.health["started"]) / 60),
+        "last_update_min_ago": None if last is None else int((now - last) / 60),
+        "stations_cache": _stations_cache["payload"] is not None,
+    }
+    return web.json_response(body, status=200 if db_ok else 503, headers={"Cache-Control": "no-store"})
+
+
 def build_web_app(bot=None) -> web.Application:
     app = web.Application(client_max_size=64 * 1024)
     app["bot"] = bot
     app.router.add_get("/", health)
+    app.router.add_get("/health", health_details)
     app.router.add_get("/map", map_page)
     app.router.add_get("/api/stations", api_stations)
     app.router.add_get("/api/i18n", api_i18n)

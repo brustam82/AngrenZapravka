@@ -6,6 +6,7 @@ from aiogram import BaseMiddleware
 from aiogram.types import Message, TelegramObject
 
 from bot import database as db
+from bot.alerts import mark_update
 from bot.i18n import DEFAULT_LANG, is_menu_button
 
 logger = logging.getLogger(__name__)
@@ -27,6 +28,7 @@ class LanguageMiddleware(BaseMiddleware):
         event: TelegramObject,
         data: Dict[str, Any],
     ) -> Any:
+        mark_update()
         user = data.get("event_from_user")
         data["lang"], data["lang_chosen"] = DEFAULT_LANG, True
         if user is not None:
@@ -37,9 +39,27 @@ class LanguageMiddleware(BaseMiddleware):
                     await db.touch_user(user.id)
             except Exception:
                 logger.warning("language lookup failed", exc_info=True)
+                # База недоступна: язык из памяти, иначе из настроек Telegram.
+                data["lang"] = cached_lang(user.id, user.language_code)
             if data["lang"] not in ("uz", "ru"):
                 data["lang"] = DEFAULT_LANG
+            remember_lang(user.id, data["lang"])
         return await handler(event, data)
+
+
+_lang_cache: dict[int, str] = {}
+
+
+def remember_lang(user_id: int, lang: str) -> None:
+    if len(_lang_cache) > 50000:
+        _lang_cache.clear()
+    _lang_cache[user_id] = lang
+
+
+def cached_lang(user_id: int, language_code: str | None = None) -> str:
+    if user_id in _lang_cache:
+        return _lang_cache[user_id]
+    return "ru" if (language_code or "").startswith("ru") else DEFAULT_LANG
 
 
 class ResetStateMiddleware(BaseMiddleware):

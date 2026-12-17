@@ -265,6 +265,9 @@ ADMIN_COMMANDS = {
     "news_list": {"uz": "Yangiliklar", "ru": "Список новостей"},
     "news_del": {"uz": "Yangilikni oʻchirish", "ru": "Удалить новость"},
     "myid": {"uz": "Mening ID raqamim", "ru": "Мой ID"},
+    "marks": {"uz": "Oxirgi belgilar", "ru": "Последние отметки"},
+    "ban": {"uz": "Belgilashni taqiqlash", "ru": "Запретить отмечать"},
+    "unban": {"uz": "Taqiqni olib tashlash", "ru": "Снять запрет"},
 }
 MENU_BUTTON_TEXT = "Xarita · Карта"
 
@@ -347,6 +350,18 @@ TEXTS = {
     "error_generic": {
         "uz": "😕 Nimadir xato ketdi. Birozdan keyin qayta urinib koʻring.",
         "ru": "😕 Что-то пошло не так. Попробуйте ещё раз чуть позже.",
+    },
+    "error_db": {
+        "uz": "⏳ Server hozir band. 1–2 daqiqadan keyin qayta urinib koʻring — maʼlumotlaringiz saqlanadi.",
+        "ru": "⏳ Сервер сейчас занят. Попробуйте через 1–2 минуты — Ваши данные сохранятся.",
+    },
+    "mark_banned": {
+        "uz": "🚫 Administrator Sizning belgilaringizni vaqtincha qabul qilmayapti.",
+        "ru": "🚫 Администратор временно не принимает Ваши отметки.",
+    },
+    "add_banned": {
+        "uz": "🚫 Administrator Sizdan yangi zapravkalarni vaqtincha qabul qilmayapti.",
+        "ru": "🚫 Администратор временно не принимает от Вас новые заправки.",
     },
     "cancelled": {"uz": "Bekor qilindi.", "ru": "Отменено."},
     "station_not_found": {
@@ -681,6 +696,65 @@ TEXTS = {
     "admin_not_allowed": {
         "uz": "❗️ Bu buyruq faqat administrator uchun.",
         "ru": "❗️ Эта команда только для администратора.",
+    },
+    "admin_marks_header": {
+        "uz": "🕒 <b>Oxirgi belgilar</b> (Toshkent vaqti)\n<i>📍 — joyida, 🗺 — xaritadan</i>\n",
+        "ru": "🕒 <b>Последние отметки</b> (время ташкентское)\n<i>📍 — на месте, 🗺 — с карты</i>\n",
+    },
+    "admin_marks_item": {
+        "uz": "{time} · {name} ({fuel}) · {status}{near}{src} · <code>{user}</code>",
+        "ru": "{time} · {name} ({fuel}) · {status}{near}{src} · <code>{user}</code>",
+    },
+    "admin_marks_empty": {"uz": "Hali belgilar yoʻq.", "ru": "Отметок пока нет."},
+    "admin_marks_hint": {
+        "uz": (
+            "\nBitta zapravka: <code>/marks 17</code> · bitta odam: <code>/marks u2001</code>\n"
+            "Spamchini toʻxtatish: <code>/ban 2001</code> — uning 24 soatlik belgilari bekor qilinadi."
+        ),
+        "ru": (
+            "\nОдна заправка: <code>/marks 17</code> · один человек: <code>/marks u2001</code>\n"
+            "Остановить спамера: <code>/ban 2001</code> — его отметки за 24 часа отменятся."
+        ),
+    },
+    "admin_ban_usage": {
+        "uz": (
+            "Shunday yozing: <code>/ban 2001</code> (ID — /marks roʻyxatidan).\n"
+            "Boshqa muddat: <code>/ban 2001 72</code> — 72 soatlik belgilar bekor qilinadi."
+        ),
+        "ru": (
+            "Напишите так: <code>/ban 2001</code> (ID — из списка /marks).\n"
+            "Другой срок: <code>/ban 2001 72</code> — отменятся отметки за 72 часа."
+        ),
+    },
+    "admin_unban_usage": {"uz": "Shunday yozing: <code>/unban 2001</code>", "ru": "Напишите так: <code>/unban 2001</code>"},
+    "admin_banned": {
+        "uz": (
+            "🚫 <code>{user}</code> endi belgi qoʻya olmaydi va zapravka qoʻsha olmaydi.\n"
+            "Bekor qilingan belgilar: <b>{marks}</b> ({stations} ta zapravkada) — oldingi holat qaytarildi.\n"
+            "Qaytarish: <code>/unban {user}</code>"
+        ),
+        "ru": (
+            "🚫 <code>{user}</code> больше не может отмечать и добавлять заправки.\n"
+            "Отменено отметок: <b>{marks}</b> (на {stations} заправках) — вернули прежние статусы.\n"
+            "Вернуть: <code>/unban {user}</code>"
+        ),
+    },
+    "admin_unbanned": {
+        "uz": "✅ <code>{user}</code> yana belgi qoʻya oladi. (Bekor qilingan belgilar qaytmaydi.)",
+        "ru": "✅ <code>{user}</code> снова может отмечать. (Отменённые отметки не возвращаются.)",
+    },
+    "admin_ban_self": {"uz": "Oʻzingizni taqiqlab boʻlmaydi 🙂", "ru": "Себя запретить нельзя 🙂"},
+    "alert_error": {
+        "uz": "⚠️ <b>Botda xato</b>\n<code>{error}</code>\nBatafsil — Render loglarida. Shu turdagi keyingi xabar 30 daqiqadan keyin.",
+        "ru": "⚠️ <b>Ошибка в боте</b>\n<code>{error}</code>\nПодробности — в логах Render. Следующее такое сообщение — не раньше чем через 30 минут.",
+    },
+    "alert_db_down": {
+        "uz": "🔴 <b>Maʼlumotlar bazasi javob bermayapti</b> ({minutes} daqiqadan beri). Bot ishlab turibdi, lekin belgilar saqlanmaydi. Supabase holatini tekshiring.",
+        "ru": "🔴 <b>База данных не отвечает</b> (уже {minutes} мин). Бот работает, но отметки не сохраняются. Проверьте состояние Supabase.",
+    },
+    "alert_db_up": {
+        "uz": "🟢 Maʼlumotlar bazasi yana ishlayapti.",
+        "ru": "🟢 База данных снова работает.",
     },
     "admin_pick_station_edit": {"uz": "✏️ Qaysi zapravkani tahrirlaymiz?", "ru": "✏️ Какую заправку редактируем?"},
     "admin_pick_station_delete": {"uz": "🗑 Qaysi zapravkani oʻchiramiz?", "ru": "🗑 Какую заправку удаляем?"},

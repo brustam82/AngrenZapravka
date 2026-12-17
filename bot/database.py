@@ -14,6 +14,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import time
 from dataclasses import dataclass
 
 import asyncpg
@@ -196,6 +197,10 @@ USER_NEW_COLUMNS = {
     # через запятую: "metan,ai92". Пусто — не подписан.
     "notify_fuel": "TEXT NOT NULL DEFAULT ''",
     "last_active_at": "TEXT",
+    # 1 — админ запретил этому человеку отмечать и добавлять заправки (/ban).
+    "is_banned": "INTEGER NOT NULL DEFAULT 0",
+    # 1 — водитель заблокировал бота: не шлём ему уведомления, пока не вернётся.
+    "bot_blocked": "INTEGER NOT NULL DEFAULT 0",
 }
 
 NOTIFY_FIELDS = ("notify_available", "notify_closed", "notify_queue", "notify_price")
@@ -225,8 +230,26 @@ def _minutes_since(iso: str | None) -> float | None:
     return (utcnow() - ts).total_seconds() / 60
 
 
-async def _get_pool() -> asyncpg.Pool:
+# «Предохранитель»: когда известно, что база лежит, не ждём таймаут
+# подключения на каждом запросе — сразу отвечаем ошибкой, и водитель за
+# секунду получает «сервер занят». Снимается первой удачной проверкой (ping).
+_breaker_until = 0.0
+
+
+def open_breaker(seconds: float) -> None:
+    global _breaker_until
+    _breaker_until = max(_breaker_until, time.monotonic() + seconds)
+
+
+def close_breaker() -> None:
+    global _breaker_until
+    _breaker_until = 0.0
+
+
+async def _get_pool(bypass_breaker: bool = False) -> asyncpg.Pool:
     global _pool
+    if not bypass_breaker and time.monotonic() < _breaker_until:
+        raise ConnectionError("database temporarily unavailable")
     if _pool is None:
         ssl_mode = os.getenv("DATABASE_SSL", "require")
         _pool = await asyncpg.create_pool(
@@ -332,8 +355,9 @@ def _row_to_station(row: asyncpg.Record) -> Station:
 
 
 async def init_db() -> None:
-    pool = await _get_pool()
+    pool = await _get_pool(bypass_breaker=True)
     async with pool.acquire() as conn:
+        close_breaker()
         for statement in SCHEMA:
             await conn.execute(statement)
         for column, col_type in STATION_NEW_COLUMNS.items():
@@ -350,10 +374,13 @@ async def init_db() -> None:
 
 async def ping() -> bool:
     try:
-        pool = await _get_pool()
-        return await pool.fetchval("SELECT 1") == 1
+        pool = await _get_pool(bypass_breaker=True)
+        ok = await pool.fetchval("SELECT 1") == 1
     except Exception:
         return False
+    if ok:
+        close_breaker()
+    return ok
 
 
 async def seed_if_empty(seed_rows: list[dict]) -> None:
@@ -434,7 +461,8 @@ class MarkResult:
       rate_limited — слишком много отметок за час;
       protected  — отметка не с места не может перебить свежую отметку
                    другого водителя, сделанную на месте;
-      not_found  — заправки нет (удалена или не одобрена).
+      not_found  — заправки нет (удалена или не одобрена);
+      banned     — админ запретил этому человеку отмечать.
     """
 
     outcome: str
@@ -461,6 +489,8 @@ async def apply_mark(
     pool = await _get_pool()
     async with pool.acquire() as conn:
         async with conn.transaction():
+            if await conn.fetchval("SELECT is_banned FROM users WHERE user_id = $1", user_id):
+                return MarkResult("banned")
             row = await conn.fetchrow(
                 "SELECT * FROM stations WHERE id = $1 AND is_approved = 1 FOR UPDATE", station_id
             )
@@ -737,8 +767,118 @@ async def set_user_language(user_id: int, language: str) -> None:
 async def touch_user(user_id: int) -> None:
     pool = await _get_pool()
     await pool.execute(
-        "UPDATE users SET last_active_at = $1 WHERE user_id = $2", utcnow().isoformat(), user_id
+        "UPDATE users SET last_active_at = $1, bot_blocked = 0 WHERE user_id = $2", utcnow().isoformat(), user_id
     )
+
+
+async def set_bot_blocked(user_id: int) -> None:
+    pool = await _get_pool()
+    await pool.execute("UPDATE users SET bot_blocked = 1 WHERE user_id = $1", user_id)
+
+
+async def is_banned(user_id: int) -> bool:
+    pool = await _get_pool()
+    return bool(await pool.fetchval("SELECT is_banned FROM users WHERE user_id = $1", user_id))
+
+
+async def set_banned(user_id: int, banned: bool) -> None:
+    pool = await _get_pool()
+    await pool.execute(
+        """
+        INSERT INTO users (user_id, is_banned) VALUES ($1, $2)
+        ON CONFLICT (user_id) DO UPDATE SET is_banned = excluded.is_banned
+        """,
+        user_id,
+        int(banned),
+    )
+
+
+async def get_recent_marks(station_id: int | None = None, user_id: int | None = None, limit: int = 15) -> list[dict]:
+    """Последние отметки (для админа: кто, где, что, с места ли)."""
+    pool = await _get_pool()
+    rows = await pool.fetch(
+        """
+        SELECT m.station_id, m.user_id, m.status, m.near, m.distance_m, m.source, m.created_at,
+               s.name, s.fuel_type
+        FROM marks m LEFT JOIN stations s ON s.id = m.station_id
+        WHERE ($1::int IS NULL OR m.station_id = $1) AND ($2::bigint IS NULL OR m.user_id = $2)
+        ORDER BY m.created_at DESC LIMIT $3
+        """,
+        station_id,
+        user_id,
+        limit,
+    )
+    return [dict(r) for r in rows]
+
+
+def _ts_to_iso(ts: datetime.datetime) -> str:
+    """timestamptz из marks → наш формат status_updated_at (UTC без зоны)."""
+    if ts.tzinfo is not None:
+        ts = ts.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+    return ts.isoformat()
+
+
+async def revert_user_marks(user_id: int, hours: int) -> tuple[int, int]:
+    """Удаляет отметки человека за последние hours часов и возвращает
+    заправкам предыдущий статус (последнюю оставшуюся отметку или «нет
+    данных»). Возвращает (сколько отметок удалено, сколько заправок затронуто)."""
+    pool = await _get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            deleted = await conn.fetch(
+                """
+                DELETE FROM marks WHERE user_id = $1 AND created_at > now() - make_interval(hours => $2)
+                RETURNING station_id
+                """,
+                user_id,
+                hours,
+            )
+            station_ids = sorted({r["station_id"] for r in deleted})
+            for sid in station_ids:
+                st = await conn.fetchrow(
+                    "SELECT status_updated_by, status_confirmed_by FROM stations WHERE id = $1 FOR UPDATE", sid
+                )
+                if st is None:
+                    continue
+                if st["status_updated_by"] == user_id:
+                    last = await conn.fetchrow(
+                        """
+                        SELECT status, user_id, near, created_at FROM marks
+                        WHERE station_id = $1 ORDER BY created_at DESC LIMIT 1
+                        """,
+                        sid,
+                    )
+                    if last:
+                        await conn.execute(
+                            """
+                            UPDATE stations SET status = $1, status_updated_at = $2, status_updated_by = $3,
+                                status_near = $4, status_confirmed_at = NULL, status_confirmed_by = NULL,
+                                queue_size = NULL, queue_updated_at = NULL
+                            WHERE id = $5
+                            """,
+                            last["status"], _ts_to_iso(last["created_at"]), last["user_id"], last["near"], sid,
+                        )
+                    else:
+                        await conn.execute(
+                            """
+                            UPDATE stations SET status = 'unknown', status_updated_at = NULL,
+                                status_updated_by = NULL, status_near = 0, status_confirmed_at = NULL,
+                                status_confirmed_by = NULL, queue_size = NULL, queue_updated_at = NULL
+                            WHERE id = $1
+                            """,
+                            sid,
+                        )
+                elif st["status_confirmed_by"] == user_id:
+                    await conn.execute(
+                        "UPDATE stations SET status_confirmed_at = NULL, status_confirmed_by = NULL WHERE id = $1",
+                        sid,
+                    )
+            await conn.execute(
+                "UPDATE users SET marks_count = GREATEST(0, marks_count - $2) WHERE user_id = $1",
+                user_id,
+                len(deleted),
+            )
+            return len(deleted), len(station_ids)
 
 
 async def get_user_marks_count(user_id: int) -> int:
@@ -802,7 +942,7 @@ async def get_favorite_user_ids_with_setting(station_id: int, field: str) -> lis
     rows = await pool.fetch(
         f"""
         SELECT f.user_id FROM favorites f JOIN users u ON u.user_id = f.user_id
-        WHERE f.station_id = $1 AND u.{field} = 1
+        WHERE f.station_id = $1 AND u.{field} = 1 AND u.bot_blocked = 0
         """,
         station_id,
     )
@@ -838,7 +978,7 @@ async def toggle_fuel_subscription(user_id: int, fuel_type: str) -> bool:
 async def get_fuel_subscriber_ids(fuel_type: str) -> list[int]:
     pool = await _get_pool()
     rows = await pool.fetch(
-        "SELECT user_id FROM users WHERE ',' || notify_fuel || ',' LIKE '%,' || $1 || ',%'",
+        "SELECT user_id FROM users WHERE bot_blocked = 0 AND ',' || notify_fuel || ',' LIKE '%,' || $1 || ',%'",
         fuel_type,
     )
     return [row["user_id"] for row in rows]

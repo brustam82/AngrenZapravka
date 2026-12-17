@@ -251,8 +251,8 @@ async def set_status(callback: CallbackQuery, state: FSMContext, lang: str, bot:
     if result.outcome == "duplicate":
         await callback.answer(t("mark_duplicate", lang), show_alert=True)
         return
-    if result.outcome == "rate_limited":
-        await callback.answer(t("mark_rate_limited", lang), show_alert=True)
+    if result.outcome in ("rate_limited", "banned"):
+        await callback.answer(t("mark_" + result.outcome, lang), show_alert=True)
         return
     if result.outcome == "protected":
         await callback.message.edit_text(t("mark_protected", lang, n=result.protect_minutes))

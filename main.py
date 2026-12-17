@@ -1,8 +1,11 @@
 import asyncio
+import html
 import logging
 import os
 
+import asyncpg
 from aiogram import Bot, Dispatcher
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.types import (
@@ -16,6 +19,7 @@ from aiogram.types import (
 from aiohttp import web
 
 from bot import database as db
+from bot.alerts import db_watch_loop, notify_admins
 from bot.config import ADMIN_IDS, BOT_TOKEN, MAP_URL
 from bot.handlers import get_main_router
 from bot.i18n import (
@@ -27,12 +31,31 @@ from bot.i18n import (
     t,
 )
 from bot.keyboards import INLINE_SHARE, main_menu
-from bot.middlewares import LanguageMiddleware, ResetStateMiddleware
+from bot.middlewares import LanguageMiddleware, ResetStateMiddleware, cached_lang
 from bot.seed_data import SEED_STATIONS
 from bot.storage import PostgresStorage
 from bot.webapp import build_web_app
 
 logger = logging.getLogger("angrenzapravka")
+
+# Ответы Telegram, которые не означают поломку (кнопку нажали дважды,
+# кнопка устарела и т. п.).
+HARMLESS_TG_ERRORS = (
+    "message is not modified",
+    "query is too old",
+    "query ID is invalid",
+    "message to edit not found",
+    "message can't be edited",
+)
+# Ошибки связи с базой: водителю — «сервер занят», админу пишет db_watch_loop.
+DB_ERRORS = (
+    OSError,
+    asyncio.TimeoutError,
+    asyncpg.InterfaceError,
+    asyncpg.CannotConnectNowError,
+    asyncpg.TooManyConnectionsError,
+    asyncpg.ConnectionDoesNotExistError,
+)
 
 
 async def run_web_server(bot: Bot) -> None:
@@ -45,17 +68,25 @@ async def run_web_server(bot: Bot) -> None:
     logger.info("web server on port %s", port)
 
 
-async def init_db_with_retry() -> None:
+async def init_db_with_retry(bot: Bot) -> None:
     delay = 2
+    started = asyncio.get_running_loop().time()
+    alerted = False
     while True:
         try:
             await db.init_db()
             await db.seed_if_empty(SEED_STATIONS)
             logger.info("database ready")
+            if alerted:
+                await notify_admins(bot, "alert_db_up", key="db_up:start")
             return
         except Exception:
             logger.exception("database not ready, retry in %ss", delay)
             await db.close_pool()
+            down_for = asyncio.get_running_loop().time() - started
+            if not alerted and down_for >= 180:
+                alerted = True
+                await notify_admins(bot, "alert_db_down", key="db_down:start", minutes=int(down_for // 60))
             await asyncio.sleep(delay)
             delay = min(delay * 2, 60)
 
@@ -111,19 +142,39 @@ def build_dispatcher() -> Dispatcher:
     dp.include_router(get_main_router())
 
     @dp.errors()
-    async def on_error(event: ErrorEvent) -> bool:
-        logger.exception("update failed: %s", event.exception, exc_info=event.exception)
+    async def on_error(event: ErrorEvent, bot: Bot) -> bool:
+        exc = event.exception
         update = event.update
-        try:
+        # Безобидные ответы Telegram: повторное нажатие той же кнопки, старая
+        # кнопка — не ошибка для водителя.
+        if isinstance(exc, TelegramBadRequest) and any(s in str(exc) for s in HARMLESS_TG_ERRORS):
+            logger.info("ignored telegram error: %s", exc)
             if update.callback_query:
-                await update.callback_query.answer(t("error_generic", "uz"), show_alert=True)
-            elif update.message and update.message.chat.type == "private":
-                lang = "uz"
                 try:
-                    lang = await db.get_or_create_user_language(update.message.from_user.id)
+                    await update.callback_query.answer()
                 except Exception:
                     pass
-                await update.message.answer(t("error_generic", lang), reply_markup=main_menu(lang))
+            return True
+
+        db_problem = isinstance(exc, DB_ERRORS)
+        if db_problem:
+            db.open_breaker(15)
+        logger.error("update %s failed: %r", update.update_id, exc, exc_info=exc)
+        if not db_problem:
+            await notify_admins(
+                bot, "alert_error", key=f"err:{type(exc).__name__}",
+                error=html.escape(f"{type(exc).__name__}: {exc}")[:300],
+            )
+        text_key = "error_db" if db_problem else "error_generic"
+        user = update.callback_query.from_user if update.callback_query else (
+            update.message.from_user if update.message else None
+        )
+        lang = cached_lang(user.id, user.language_code) if user else "uz"
+        try:
+            if update.callback_query:
+                await update.callback_query.answer(t(text_key, lang), show_alert=True)
+            elif update.message and update.message.chat.type == "private":
+                await update.message.answer(t(text_key, lang), reply_markup=main_menu(lang))
         except Exception:
             logger.warning("could not report error to user", exc_info=True)
         return True
@@ -131,11 +182,22 @@ def build_dispatcher() -> Dispatcher:
     return dp
 
 
+_tasks: set[asyncio.Task] = set()  # держим ссылки, чтобы задачи не собрал GC
+
+
 async def run_bot(bot: Bot) -> None:
-    await init_db_with_retry()
+    # Ждём базу до минуты. Не поднялась — всё равно запускаем бота: водители
+    # получат «сервер занят» вместо молчания, а база подключится сама.
+    init_task = asyncio.create_task(init_db_with_retry(bot))
+    _tasks.add(init_task)
+    try:
+        await asyncio.wait_for(asyncio.shield(init_task), 60)
+    except asyncio.TimeoutError:
+        logger.error("database still unavailable, starting bot anyway")
     await setup_bot_profile(bot)
     dp = build_dispatcher()
-    asyncio.create_task(cleanup_loop())
+    _tasks.add(asyncio.create_task(cleanup_loop()))
+    _tasks.add(asyncio.create_task(db_watch_loop(bot)))
     await bot.delete_webhook(drop_pending_updates=False)
     await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
 
