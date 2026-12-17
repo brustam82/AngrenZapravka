@@ -130,11 +130,9 @@ def station_card_keyboard(station: Station, lang: str, is_fav: bool, back: str |
     )
     rows = [
         [ib(btn("mark_here", lang), f"mkst:{station.id}", style="success")],
-        [
-            ib(btn("fav_remove" if is_fav else "fav_add", lang), f"fav:{station.id}"),
-            ib(btn("route", lang), url=maps_route_link(station.latitude, station.longitude)),
-        ],
-        [share],
+        [ib(btn("route", lang), url=maps_route_link(station.latitude, station.longitude)), share],
+        # «☆ Sevimlilarga qoʻshish» длинная — отдельный ряд, чтобы не обрезалась на телефоне.
+        [ib(btn("fav_remove" if is_fav else "fav_add", lang), f"fav:{station.id}")],
     ]
     if back:
         rows.append(back_row(back, lang))
@@ -182,7 +180,8 @@ def mark_result_keyboard(
     )
     rows = [
         [ib(btn("add_queue", lang), f"mkq:{station.id}"), ib(btn("add_price", lang), f"mkp:{station.id}")],
-        [ib(btn("fav_remove" if is_fav else "fav_add", lang), f"fav:{station.id}"), share],
+        [ib(btn("fav_remove" if is_fav else "fav_add", lang), f"fav:{station.id}")],
+        [share],
     ]
     for other in others or []:
         rows.append([ib(btn("mark_other", lang).format(fuel=FUEL_LABELS[other.fuel_type][lang]),
