@@ -12,6 +12,8 @@
   без логики бота.
 """
 
+import re
+
 LANGS = ("uz", "ru")
 DEFAULT_LANG = "uz"
 
@@ -226,7 +228,7 @@ BOT_DESCRIPTION = {
         "Angrenda qayerda metan, propan va benzin bor — haydovchilarning oʻzi belgilaydi.\n\n"
         "⛽ Zapravkalar holati: ishlayapti, yopiq, navbat, yoqilgʻi kam\n"
         "🧭 Eng yaqin ishlayotgan zapravka va yoʻl\n"
-        "✅ Zapravkada turibsizmi? 3 ta bosishda holatni belgilang\n"
+        "✅ Zapravkada turibsizmi? 3 ta bosish bilan holatni belgilang\n"
         "🗺 Hammasi xaritada\n\n"
         "Bepul. Reklamasiz."
     ),
@@ -285,7 +287,7 @@ TEXTS = {
             "Maʼlumotni haydovchilarning oʻzi belgilaydi.\n\n"
             "⛽ <b>Zapravkalar</b> — hozirgi holatlar\n"
             "🧭 <b>Eng yaqini</b> — yaqindagi ishlayotgan zapravka\n"
-            "✅ <b>Holat belgilash</b> — zapravkada turgan boʻlsangiz, 3 ta bosishda boshqalarga yordam bering\n"
+            "✅ <b>Holat belgilash</b> — zapravkada turgan boʻlsangiz, 3 ta bosish bilan boshqalarga yordam bering\n"
             "🗺 <b>Xarita</b> — hammasi bitta xaritada\n\n"
             "Pastdagi tugmalardan birini tanlang 👇"
         ),
@@ -356,11 +358,11 @@ TEXTS = {
         "ru": "⏳ Сервер сейчас занят. Попробуйте через 1–2 минуты — Ваши данные сохранятся.",
     },
     "mark_banned": {
-        "uz": "🚫 Administrator Sizning belgilaringizni vaqtincha qabul qilmayapti.",
+        "uz": "🚫 Administrator sizning belgilaringizni vaqtincha qabul qilmayapti.",
         "ru": "🚫 Администратор временно не принимает Ваши отметки.",
     },
     "add_banned": {
-        "uz": "🚫 Administrator Sizdan yangi zapravkalarni vaqtincha qabul qilmayapti.",
+        "uz": "🚫 Administrator sizdan yangi zapravkalarni vaqtincha qabul qilmayapti.",
         "ru": "🚫 Администратор временно не принимает от Вас новые заправки.",
     },
     "cancelled": {"uz": "Bekor qilindi.", "ru": "Отменено."},
@@ -381,7 +383,7 @@ TEXTS = {
     },
     "status_empty_fuel": {
         "uz": "😕 Hozircha <b>{fuel}</b> bor zapravka roʻyxatda yoʻq.",
-        "ru": "😕 Заправок с <b>{fuel}</b> пока нет в списке.",
+        "ru": "😕 В списке пока нет заправок, где есть <b>{fuel}</b>.",
     },
     "card_confirmed": {"uz": "✅ tasdiqlangan", "ru": "✅ подтверждено"},
     "card_near": {"uz": "📍 joyida belgilangan", "ru": "📍 отмечено на месте"},
@@ -607,7 +609,7 @@ TEXTS = {
     # ---------------------------------------------------------- профиль
     "profile_count_line": {
         "uz": "🏅 <b>Mening hissam</b>\n\nSiz <b>{count}</b> marta holat belgiladingiz.",
-        "ru": "🏅 <b>Мой вклад</b>\n\nВы отметили статус <b>{count}</b> раз.",
+        "ru": "🏅 <b>Мой вклад</b>\n\nОтмечено статусов: <b>{count}</b>.",
     },
     "profile_title_line": {"uz": "Unvoningiz: <b>{title}</b>", "ru": "Ваше звание: <b>{title}</b>"},
     "profile_next_title_line": {
@@ -636,7 +638,7 @@ TEXTS = {
     },
     # ---------------------------------------------------------- поделиться
     "share_ready": {
-        "uz": "📤 Tayyor! Quyidagi xabarni istalgan chatga yuboring (forward).",
+        "uz": "📤 Tayyor! Quyidagi xabarni istalgan chatga uzating.",
         "ru": "📤 Готово! Перешлите сообщение ниже в любой чат.",
     },
     "share_text": {
@@ -730,12 +732,12 @@ TEXTS = {
     "admin_banned": {
         "uz": (
             "🚫 <code>{user}</code> endi belgi qoʻya olmaydi va zapravka qoʻsha olmaydi.\n"
-            "Bekor qilingan belgilar: <b>{marks}</b> ({stations} ta zapravkada) — oldingi holat qaytarildi.\n"
+            "Bekor qilingan belgilar: <b>{marks}</b>, zapravkalar: <b>{stations}</b> ta — oldingi holat qaytarildi.\n"
             "Qaytarish: <code>/unban {user}</code>"
         ),
         "ru": (
             "🚫 <code>{user}</code> больше не может отмечать и добавлять заправки.\n"
-            "Отменено отметок: <b>{marks}</b> (на {stations} заправках) — вернули прежние статусы.\n"
+            "Отменено отметок: <b>{marks}</b>, затронуто заправок: <b>{stations}</b> — вернули прежние статусы.\n"
             "Вернуть: <code>/unban {user}</code>"
         ),
     },
@@ -843,3 +845,20 @@ TEXTS = {
 def t(key: str, lang: str, **kwargs) -> str:
     text = TEXTS[key][lang]
     return text.format(**kwargs) if kwargs else text
+
+
+# Узбекская латиница: oʻ/gʻ — знак ʻ (U+02BB), разделительный знак — ʼ (U+02BC).
+# Водители и старые данные пишут ' ‘ ’ ` — приводим к правильным знакам.
+_UZ_OG = re.compile(r"([oOgG])['‘’`ʼ]")
+_UZ_SEPARATOR = re.compile(r"(?<=[A-Za-zʻ])['‘’`](?=[A-Za-z])")
+
+
+def fix_uz_apostrophes(text: str | None) -> str | None:
+    if not text:
+        return text
+    return _UZ_SEPARATOR.sub("ʼ", _UZ_OG.sub(r"\1ʻ", text))
+
+
+def search_key(text: str | None) -> str:
+    """Для поиска: без регистра и без апострофов любого вида."""
+    return re.sub(r"['‘’`ʻʼ]", "", (text or "").lower())

@@ -29,7 +29,7 @@ from bot.config import (
     DATABASE_URL,
 )
 from bot.geo import haversine_km
-from bot.i18n import DEFAULT_LANG
+from bot.i18n import DEFAULT_LANG, fix_uz_apostrophes
 
 _pool: asyncpg.Pool | None = None
 
@@ -370,6 +370,28 @@ async def init_db() -> None:
             await conn.execute(statement)
     await seed_tips_if_empty()
     await seed_news_if_empty()
+    await fix_stored_uz_apostrophes()
+
+
+UZ_TEXT_COLUMNS = (("stations", "name"), ("stations", "address"), ("tips", "tip_uz"), ("news_items", "news_uz"))
+
+
+async def fix_stored_uz_apostrophes() -> int:
+    """Разово (и безопасно при повторе) меняет ' ‘ ’ ` на правильные ʻ/ʼ
+    в названиях/адресах заправок и узбекских советах/новостях.
+    Меняется только написание апострофов, остальной текст не трогаем."""
+    pool = await _get_pool()
+    changed = 0
+    for table, column in UZ_TEXT_COLUMNS:
+        rows = await pool.fetch(
+            f"SELECT id, {column} AS v FROM {table} WHERE {column} ~ $1", "['‘’`]|[oOgG]ʼ"
+        )
+        for row in rows:
+            fixed = fix_uz_apostrophes(row["v"])
+            if fixed != row["v"]:
+                await pool.execute(f"UPDATE {table} SET {column} = $1 WHERE id = $2", fixed, row["id"])
+                changed += 1
+    return changed
 
 
 async def ping() -> bool:
@@ -705,7 +727,7 @@ async def add_station(
         VALUES ($1, $2, $3, $4, $5, 0, 0, $6)
         RETURNING id
         """,
-        name, fuel_type, address, latitude, longitude, submitted_by,
+        fix_uz_apostrophes(name), fuel_type, fix_uz_apostrophes(address), latitude, longitude, submitted_by,
     )
 
 
@@ -713,6 +735,8 @@ async def update_station_field(station_id: int, field: str, value) -> None:
     """`field` — из фиксированного набора в handlers/admin.py."""
     if field not in ("name", "address", "fuel_type"):
         raise ValueError(f"field not allowed: {field}")
+    if field in ("name", "address"):
+        value = fix_uz_apostrophes(value)
     pool = await _get_pool()
     await pool.execute(f"UPDATE stations SET {field} = $1 WHERE id = $2", value, station_id)
 
@@ -1066,7 +1090,9 @@ async def seed_tips_if_empty() -> None:
     if await pool.fetchval("SELECT COUNT(*) FROM tips") > 0:
         return
     for tip in SEED_TIPS:
-        await pool.execute("INSERT INTO tips (tip_uz, tip_ru) VALUES ($1, $2)", tip["uz"], tip["ru"])
+        await pool.execute(
+            "INSERT INTO tips (tip_uz, tip_ru) VALUES ($1, $2)", fix_uz_apostrophes(tip["uz"]), tip["ru"]
+        )
 
 
 async def get_all_tips() -> list[dict]:
@@ -1077,7 +1103,7 @@ async def get_all_tips() -> list[dict]:
 
 async def add_tip(tip_uz: str, tip_ru: str) -> None:
     pool = await _get_pool()
-    await pool.execute("INSERT INTO tips (tip_uz, tip_ru) VALUES ($1, $2)", tip_uz, tip_ru)
+    await pool.execute("INSERT INTO tips (tip_uz, tip_ru) VALUES ($1, $2)", fix_uz_apostrophes(tip_uz), tip_ru)
 
 
 async def delete_tip(tip_id: int) -> bool:
@@ -1090,7 +1116,11 @@ async def seed_news_if_empty() -> None:
     if await pool.fetchval("SELECT COUNT(*) FROM news_items") > 0:
         return
     for item in SEED_NEWS:
-        await pool.execute("INSERT INTO news_items (news_uz, news_ru) VALUES ($1, $2)", item["uz"], item["ru"])
+        await pool.execute(
+            "INSERT INTO news_items (news_uz, news_ru) VALUES ($1, $2)",
+            fix_uz_apostrophes(item["uz"]),
+            item["ru"],
+        )
 
 
 async def get_all_news() -> list[dict]:
@@ -1116,7 +1146,7 @@ async def add_news(news_uz: str, news_ru: str, source=None, url=None, category: 
     pool = await _get_pool()
     await pool.execute(
         "INSERT INTO news_items (news_uz, news_ru, source, url, category) VALUES ($1, $2, $3, $4, $5)",
-        news_uz, news_ru, source, url, category,
+        fix_uz_apostrophes(news_uz), news_ru, source, url, category,
     )
 
 

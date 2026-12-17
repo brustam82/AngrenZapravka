@@ -665,7 +665,7 @@
         sheetMode = { kind: "list" };
         renderSheet();
         setExpanded(true);
-        toast(ui("near_title") + ": " + near.length, "info");
+        toast(ui("near_many").replace("{n}", near.length), "info");
       } else {
         setExpanded(true);
         toast(ui("mark_remote"), "info");

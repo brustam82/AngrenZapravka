@@ -129,6 +129,7 @@ MAP_UI_TEXTS = {
     "list_hint_geo": {"uz": "Masofani koʻrish uchun joylashuvni yoqing", "ru": "Включите геолокацию, чтобы видеть расстояние"},
     "locate_me": {"uz": "Mening joylashuvim", "ru": "Моё местоположение"},
     "locate_denied": {"uz": "Joylashuvga ruxsat yoʻq. Telefon sozlamalarida yoqing.", "ru": "Нет доступа к геолокации. Включите её в настройках телефона."},
+    "near_many": {"uz": "Yaqinda {n} ta zapravka bor — roʻyxatdan tanlang.", "ru": "Рядом заправок: {n} — выберите в списке."},
     "mark_btn": {"uz": "Holatni belgilash", "ru": "Отметить статус"},
     "mark_title": {"uz": "Hozir holat qanday?", "ru": "Какой сейчас статус?"},
     "mark_need_tg": {"uz": "Belgilash uchun xaritani Telegram ichida oching.", "ru": "Чтобы отметить, откройте карту в Telegram."},

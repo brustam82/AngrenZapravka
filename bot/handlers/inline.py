@@ -17,7 +17,7 @@ from aiogram.types import (
 
 from bot.cards import share_text
 from bot.database import get_all_stations
-from bot.i18n import BOT_USERNAME, FUEL_LABELS, age_text, status_dot, status_label, t
+from bot.i18n import BOT_USERNAME, FUEL_LABELS, age_text, search_key, status_dot, status_label, t
 
 router = Router()
 logger = logging.getLogger(__name__)
@@ -25,15 +25,15 @@ logger = logging.getLogger(__name__)
 
 @router.inline_query()
 async def inline_stations(query: InlineQuery, lang: str) -> None:
-    text = (query.query or "").strip().lower()
+    text = search_key(query.query).strip()
     stations = await get_all_stations()
     if text.startswith("#") and text[1:].isdigit():
         stations = [s for s in stations if s.id == int(text[1:])]
     elif text:
         stations = [
             s for s in stations
-            if text in s.name.lower() or text in FUEL_LABELS[s.fuel_type][lang].lower()
-            or text in FUEL_LABELS[s.fuel_type]["uz"].lower()
+            if text in search_key(s.name) or text in search_key(FUEL_LABELS[s.fuel_type][lang])
+            or text in search_key(FUEL_LABELS[s.fuel_type]["uz"])
         ]
     stations.sort(key=lambda s: (s.effective_status() == "no_data", s.fuel_type, s.name))
     open_bot = InlineKeyboardMarkup(
