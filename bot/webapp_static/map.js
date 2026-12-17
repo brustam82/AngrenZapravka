@@ -289,7 +289,9 @@
     }).join("") + "</div>";
     var tip = pickTip();
     if (tip) html += '<div class="tip">💡 <span>' + esc(tip[lang] || tip.ru || tip.uz) + "</span></div>";
-    html += '<div class="weather-src"><a href="https://open-meteo.com/" target="_blank" rel="noopener">' + esc(ui("weather_source")) + "</a></div>";
+    var src = weather.source || { name: "Open-Meteo.com", url: "https://open-meteo.com/" };
+    html += '<div class="weather-src"><a href="' + esc(src.url) + '" target="_blank" rel="noopener">' +
+      esc(ui("weather_source").replace("Open-Meteo.com", src.name)) + "</a></div>";
     pop.innerHTML = html;
   }
 

@@ -32,6 +32,7 @@ from bot.config import (
     MARK_RADIUS_M,
     STATUS_STALE_MINUTES,
     STATUSES,
+    TASHKENT_TZ,
     WEATHER_CACHE_MINUTES,
     WEATHER_LAT,
     WEATHER_LON,
@@ -281,16 +282,86 @@ async def fetch_weather() -> dict | None:
     }
 
 
+MET_URL = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
+# Условия MET Norway: User-Agent с названием приложения и контактом (сайт).
+MET_USER_AGENT = "AngrenZapravka/1.0 https://angrenzapravka.onrender.com"
+_KIND_RANK = ["clear", "cloudy", "fog", "drizzle", "rain", "snow", "storm"]
+
+
+def met_symbol_code(symbol: str | None) -> int | None:
+    """Символ MET Norway (clearsky_day, lightrainshowers_night…) → близкий WMO-код."""
+    if not symbol:
+        return None
+    s = symbol.split("_")[0]
+    if "thunder" in s:
+        return 95
+    if "snow" in s:
+        return 85 if "showers" in s else (71 if s.startswith("light") else 75 if s.startswith("heavy") else 73)
+    if "rain" in s or "sleet" in s:
+        if "showers" in s:
+            return 80 if s.startswith("light") else 82 if s.startswith("heavy") else 81
+        return 61 if s.startswith("light") else 65 if s.startswith("heavy") else 63
+    return {"clearsky": 0, "fair": 1, "partlycloudy": 2, "cloudy": 3, "fog": 45}.get(s, 3)
+
+
+async def fetch_weather_met() -> dict:
+    params = {"lat": f"{WEATHER_LAT:.4f}", "lon": f"{WEATHER_LON:.4f}"}
+    headers = {"User-Agent": MET_USER_AGENT}
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10), headers=headers) as session:
+        async with session.get(MET_URL, params=params) as resp:
+            resp.raise_for_status()
+            raw = await resp.json(content_type=None)
+    series = raw["properties"]["timeseries"]
+    by_day: dict[str, dict] = {}
+    for item in series:
+        t = datetime.datetime.fromisoformat(item["time"].replace("Z", "+00:00")).astimezone(TASHKENT_TZ)
+        data = item["data"]
+        temp = data["instant"]["details"].get("air_temperature")
+        nxt = data.get("next_1_hours") or data.get("next_6_hours") or {}
+        code = met_symbol_code((nxt.get("summary") or {}).get("symbol_code"))
+        d = by_day.setdefault(t.date().isoformat(), {"temps": [], "code": None})
+        if temp is not None:
+            d["temps"].append(temp)
+        if code is not None and 6 <= t.hour <= 21:
+            if d["code"] is None or _KIND_RANK.index(weather_kind(code)) > _KIND_RANK.index(weather_kind(d["code"])):
+                d["code"] = code
+    days = [
+        {"date": k, "code": v["code"], "kind": weather_kind(v["code"]),
+         "tmax": max(v["temps"]), "tmin": min(v["temps"]), "precip_prob": None}
+        for k, v in sorted(by_day.items()) if v["temps"]
+    ][:5]
+    first = series[0]["data"]
+    nxt = first.get("next_1_hours") or first.get("next_6_hours") or {}
+    cur_code = met_symbol_code((nxt.get("summary") or {}).get("symbol_code"))
+    return {
+        "current": {"temp": first["instant"]["details"].get("air_temperature"), "code": cur_code,
+                    "kind": weather_kind(cur_code)},
+        "days": days,
+        "ice": ice_risk(days),
+        "fetched_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    }
+
+
+WEATHER_SOURCES = (
+    ("Open-Meteo.com", "https://open-meteo.com/", fetch_weather),
+    ("MET Norway", "https://www.met.no/", fetch_weather_met),
+)
+
+
 async def api_weather(request: web.Request) -> web.Response:
     now = time.monotonic()
-    if _weather_cache["data"] is None or now - _weather_cache["at"] > WEATHER_CACHE_MINUTES * 60:
-        try:
-            _weather_cache["data"] = await fetch_weather()
-            _weather_cache["at"] = now
-        except Exception:
-            logger.warning("weather fetch failed", exc_info=True)
-            # Не долбим Open-Meteo при сбое: следующая попытка через 5 минут.
-            _weather_cache["at"] = now - (WEATHER_CACHE_MINUTES - 5) * 60
+    fresh = _weather_cache["data"] is not None and now - _weather_cache["at"] <= WEATHER_CACHE_MINUTES * 60
+    if not fresh and now >= _weather_cache.get("next_try", 0.0):
+        for name, url, fetch in WEATHER_SOURCES:
+            try:
+                data = await fetch()
+                _weather_cache.update(data={**data, "source": {"name": name, "url": url}}, at=now, next_try=0.0)
+                break
+            except Exception as e:  # noqa: BLE001
+                logger.warning("weather fetch failed (%s): %s: %s", name, type(e).__name__, e)
+        else:
+            # Не долбим источники при сбое: следующая попытка через 5 минут.
+            _weather_cache["next_try"] = now + 5 * 60
     if _weather_cache["data"] is None:
         return web.json_response({"ok": False}, status=503)
     return web.json_response({"ok": True, **_weather_cache["data"]})
