@@ -6,12 +6,6 @@
       "runtimeExecutable": ".venv/Scripts/python.exe",
       "runtimeArgs": ["preview_webapp.py"],
       "port": 8765
-    },
-    {
-      "name": "webapp-local-db",
-      "runtimeExecutable": ".venv/Scripts/python.exe",
-      "runtimeArgs": ["C:/Users/user/AppData/Local/Temp/claude/s/553860497916/scratchpad/webserve3.py"],
-      "port": 8766
     }
   ]
 }
