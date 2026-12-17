@@ -1,986 +1,919 @@
 (function () {
   "use strict";
 
-  // Telegram Mini App: если открыто внутри Telegram — расширяем на весь
-  // экран и сообщаем, что страница готова. Вне Telegram window.Telegram
-  // просто не определён, и весь этот блок тихо пропускается.
-  if (window.Telegram && window.Telegram.WebApp) {
-    window.Telegram.WebApp.ready();
-    window.Telegram.WebApp.expand();
+  // ===================================================================
+  // Telegram
+  // ===================================================================
+  // Скрипт Telegram создаёт WebApp и в обычном браузере (platform "unknown") —
+  // считаем, что мы в Telegram, только если платформа известна.
+  var tg = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.platform !== "unknown" ? window.Telegram.WebApp : null;
+  var initData = tg && tg.initData ? tg.initData : "";
+
+  function tgCall(fn) {
+    try { fn(); } catch (e) { /* старый клиент Telegram — метода нет */ }
   }
 
-  // Палитра статуса — 5 намеренно далёких друг от друга оттенков (не
-  // соседних по цветовому кругу), подобранных вместе с иконками (которые
-  // всегда разные) как ВТОРОЙ, независимый от цвета канал считывания.
-  // "queue" раньше был янтарным (#F59E0B) — визуально почти не отличался
-  // от "low_fuel" (#F97316): оба оранжево-жёлтые, 14° по цветовому кругу
-  // (см. скриншот легенды с двумя одинаковыми на вид точками). Заменён на
-  // фиолетовый — единственный такой в палитре, дальше всего от тёплой
-  // red/orange-группы. Остальные 4 уже разнесены достаточно (зелёный/
-  // оранжевый/красный/нейтрально-серый) и оставлены как есть.
-  var STATUS_COLORS = {
-    working: "#16A34A",
-    queue: "#7C3AED",
-    low_fuel: "#F97316",
-    closed: "#DC2626",
-    no_data: "#94A3B8",
-  };
+  if (tg) {
+    tgCall(function () { tg.ready(); });
+    tgCall(function () { tg.expand(); });
+    // Чтобы свайп шторки вниз не сворачивал само приложение (Bot API 7.7+).
+    tgCall(function () { if (tg.disableVerticalSwipes) tg.disableVerticalSwipes(); });
+  }
 
-  // Mini App — единственное место интерфейса, использующее иконки вместо
-  // эмодзи (в самом боте эмодзи остаются — ограничение Telegram Bot API).
-  // Один набор — Lucide (lucide.dev), stroke-based, 24x24, без смешивания
-  // со сторонними стилями. Содержимое path/circle/rect скопировано из
-  // официального lucide-static без изменений.
+  function haptic(kind) {
+    if (!tg || !tg.HapticFeedback) return;
+    tgCall(function () {
+      if (kind === "ok" || kind === "error" || kind === "warning") tg.HapticFeedback.notificationOccurred(kind === "ok" ? "success" : kind);
+      else tg.HapticFeedback.impactOccurred("light");
+    });
+  }
+
+  // ===================================================================
+  // Константы
+  // ===================================================================
+  var STATUS_COLORS = { working: "#16A34A", queue: "#7C3AED", low_fuel: "#F97316", closed: "#DC2626", no_data: "#94A3B8" };
+  var STATUS_RANK = { working: 0, queue: 1, low_fuel: 2, closed: 3, no_data: 4 };
+  var STATUS_ORDER = ["working", "queue", "low_fuel", "closed"];
+  var FUEL_ORDER = ["metan", "propan", "ai92", "ai95"];
+  var FUEL_SHORT = { metan: "M", propan: "P", ai92: "92", ai95: "95" };
+  var BENZIN = ["ai92", "ai95"];
+  var CATEGORIES = ["metan", "propan", "benzin"];
+  var TAG_MIN_ZOOM = 14;
+  var REFRESH_MS = 60 * 1000;
+  var DEFAULT_CENTER = [41.0167, 70.1436];
+
+  // Иконки Lucide (lucide.dev, ISC) — те же, что были в прошлой версии карты.
   var ICON_PATHS = {
-    // Статус "работает"
     checkCircle2: '<circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/>',
-    // Статус "очередь" (в бейдже) / деталь "очередь" в карточке
     users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>',
-    // Статус "мало топлива"
     alertTriangle: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
-    // Статус "закрыта"
     xCircle: '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
-    // Статус "нет данных"
-    circleDashed:
-      '<path d="M10.1 2.182a10 10 0 0 1 3.8 0"/><path d="M13.9 21.818a10 10 0 0 1-3.8 0"/><path d="M17.609 3.721a10 10 0 0 1 2.69 2.7"/><path d="M2.182 13.9a10 10 0 0 1 0-3.8"/><path d="M20.279 17.609a10 10 0 0 1-2.7 2.69"/><path d="M21.818 10.1a10 10 0 0 1 0 3.8"/><path d="M3.721 6.391a10 10 0 0 1 2.7-2.69"/><path d="M6.391 20.279a10 10 0 0 1-2.69-2.7"/>',
-    // Бейдж "подтверждено вторым водителем"
-    badgeCheck:
-      '<path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76"/><path d="m16 9-5.5 5.5L8 12"/>',
-    // Деталь "обновлено X назад"
+    circleDashed: '<path d="M10.1 2.182a10 10 0 0 1 3.8 0"/><path d="M13.9 21.818a10 10 0 0 1-3.8 0"/><path d="M17.609 3.721a10 10 0 0 1 2.69 2.7"/><path d="M2.182 13.9a10 10 0 0 1 0-3.8"/><path d="M20.279 17.609a10 10 0 0 1-2.7 2.69"/><path d="M21.818 10.1a10 10 0 0 1 0 3.8"/><path d="M3.721 6.391a10 10 0 0 1 2.7-2.69"/><path d="M6.391 20.279a10 10 0 0 1-2.69-2.7"/>',
+    badgeCheck: '<path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76"/><path d="m16 9-5.5 5.5L8 12"/>',
     clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
-    // Деталь "цена"
     banknote: '<rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/>',
-    // Адрес станции
     mapPin: '<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>',
-    // Кнопка маршрута
     navigation: '<path d="M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z"/>',
-    // Топливо (маркер станции + чипы фильтра)
     fuel: '<path d="M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 4 0v-6.998a2 2 0 0 0-.59-1.42L18 5"/><path d="M14 21V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v16"/><path d="M2 21h13"/><path d="M3 9h11"/>',
-    // Чип фильтра "Все"
-    layoutGrid: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
-    // Погода: ясно
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
-    // Погода: переменная облачность
-    cloudSun: '<path d="M12 2v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="M20 12h2"/><path d="m19.07 4.93-1.41 1.41"/><path d="M15.947 12.65a4 4 0 0 0-5.925-4.128"/><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"/>',
-    // Погода: пасмурно
     cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h.79a4.5 4.5 0 1 1 0 9Z"/>',
-    // Погода: дождь
+    cloudFog: '<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M16 17H7"/><path d="M17 21H9"/>',
+    cloudDrizzle: '<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M8 19v1"/><path d="M8 14v1"/><path d="M16 19v1"/><path d="M16 14v1"/><path d="M12 21v1"/><path d="M12 16v1"/>',
     cloudRain: '<path d="M4 14.9A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M16 14v6"/><path d="M8 14v6"/><path d="M12 16v6"/>',
-    // Погода: снег
     cloudSnow: '<path d="M4 14.9A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M8 15h.01"/><path d="M8 19h.01"/><path d="M12 17h.01"/><path d="M12 21h.01"/><path d="M16 15h.01"/><path d="M16 19h.01"/>',
-    // Кнопка "моё местоположение"
-    locate: '<circle cx="12" cy="12" r="2"/><path d="M12 2v3"/><path d="M19 12h3"/><path d="M12 19v3"/><path d="M2 12h3"/>',
-    // Повторить попытку (экран ошибки загрузки)
-    refreshCw:
-      '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
-    // Срочное объявление админа (/announce) в топбаре
+    cloudLightning: '<path d="M6 16.326A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 .5 8.973"/><path d="m13 12-3 5h4l-3 5"/>',
+    locate: '<circle cx="12" cy="12" r="2"/><path d="M12 2v3"/><path d="M19 12h3"/><path d="M12 19v3"/><path d="M2 12h3"/><circle cx="12" cy="12" r="7"/>',
+    refreshCw: '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
     megaphone: '<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
+    chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>',
   };
-
-  var STATUS_ICON = {
-    working: "checkCircle2",
-    queue: "users",
-    low_fuel: "alertTriangle",
-    closed: "xCircle",
-    no_data: "circleDashed",
-  };
+  var STATUS_ICON = { working: "checkCircle2", queue: "users", low_fuel: "alertTriangle", closed: "xCircle", no_data: "circleDashed" };
+  var WEATHER_ICON = { clear: "sun", cloudy: "cloud", fog: "cloudFog", drizzle: "cloudDrizzle", rain: "cloudRain", snow: "cloudSnow", storm: "cloudLightning" };
 
   function icon(name) {
-    return (
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
-      'stroke-linecap="round" stroke-linejoin="round">' +
-      ICON_PATHS[name] +
-      "</svg>"
-    );
+    return '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON_PATHS[name] + "</svg>";
   }
 
-  // Единая зимняя виньетка topbar (festive-режим) — ёлка + колонка со
-  // "снеговой шапкой" + машина, ОДНА композиция вместо нескольких
-  // разрозненных значков, еле заметная (прозрачность — в CSS у
-  // #festive-art), чтобы не превратить topbar в плакат.
-  function festiveArtSvg() {
-    return (
-      '<svg viewBox="0 0 64 30" fill="none" stroke="#fff" stroke-width="1.6" ' +
-      'stroke-linecap="round" stroke-linejoin="round">' +
-      '<circle cx="4" cy="4" r="1" fill="#fff" stroke="none"/>' +
-      '<circle cx="34" cy="2" r="1" fill="#fff" stroke="none"/>' +
-      '<circle cx="58" cy="6" r="1" fill="#fff" stroke="none"/>' +
-      '<path d="M0 27h64"/>' +
-      '<path d="M10 27v-3"/>' +
-      '<path d="M10 10l-5 6h10z"/>' +
-      '<path d="M10 16l-6 6h12z"/>' +
-      '<rect x="26" y="12" width="8" height="15" rx="1.5"/>' +
-      '<path d="M26 10h8" stroke-width="2.4"/>' +
-      '<path d="M34 16h3a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0v-7"/>' +
-      '<path d="M44 24h16l-2-5a2 2 0 0 0-2-1h-8a2 2 0 0 0-2 1z"/>' +
-      '<circle cx="48" cy="25" r="1.6" fill="#fff" stroke="none"/>' +
-      '<circle cx="58" cy="25" r="1.6" fill="#fff" stroke="none"/>' +
-      "</svg>"
-    );
+  function esc(text) {
+    return String(text == null ? "" : text)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
 
-  var STORAGE_KEY = "angren_zapravka_lang";
-  var lang = localStorage.getItem(STORAGE_KEY) || "uz";
-
-  // Марки бензина, которые на карте группируются в одну общую категорию
-  // "⛽ Бензин" (фильтр вверху) — но на самой метке каждая марка видна
-  // раздельно (см. groupStations()/renderMarkers()). metan/propan остаются
-  // простыми отдельными категориями, как и сейчас.
-  var BENZIN_GRADES = ["ai92", "ai95"];
-  var GRADE_SHORT = { ai92: "92", ai95: "95" };
-
-  // Ниже этого зума метки на карте города физически сближаются (видно на
-  // скриншоте — при отдалении 14 станций станут плотной группой), и
-  // постоянные подписи наложились бы друг на друга. Выше этого порога
-  // метки на практике всегда разнесены (см. ЗАДАЧА 1, пункт "проверено
-  // визуально с 12+ маркерами") — поэтому подписи включаются только с него.
-  var TAG_MIN_ZOOM = 13;
+  // ===================================================================
+  // Состояние
+  // ===================================================================
+  var LANG_KEY = "angren_zapravka_lang";
+  var urlLang = new URLSearchParams(location.search).get("lang");
+  var lang = urlLang === "ru" || urlLang === "uz" ? urlLang : localStorage.getItem(LANG_KEY) || "uz";
 
   var i18n = null;
   var stations = [];
-  var activeFuel = "all";
+  var places = [];
+  var placeByKey = {};
+  var dataStale = false;
+  var weather = null;
+  var activeCat = "all";
   var map = null;
-  var markers = [];
+  var markers = {};
   var tagsVisible = true;
+  var userPos = null; // {lat,lng,acc,at}
+  var userMarker = null;
+  var sheetMode = { kind: "list" }; // {kind:"list"} | {kind:"place", key}
+  var sheetExpanded = false;
 
-  function routeLink(lat, lng) {
-    return "https://yandex.ru/maps/?rtext=~" + lat + "," + lng + "&rtt=auto";
+  function ui(key) {
+    var item = i18n && i18n.ui[key];
+    return item ? item[lang] : "";
   }
 
-  function effectiveStatus(station) {
-    if (station.is_stale || station.status === "unknown") return "no_data";
-    return station.status;
+  // ===================================================================
+  // Данные: места = заправки, сгруппированные по точке + названию
+  // (как bot/places.py) — одна метка на физическую заправку.
+  // ===================================================================
+  function normName(name) {
+    return String(name || "").toLowerCase().replace(/[\s'ʻʼ`’"«»().,-]+/g, "");
   }
 
-  function statusLabel(station) {
-    var key = effectiveStatus(station);
-    if (key === "no_data") return i18n.status_plain_no_data[lang];
-    return (i18n.status_plain[key] && i18n.status_plain[key][lang]) || i18n.status_plain_no_data[lang];
+  function categoryOf(fuel) {
+    return BENZIN.indexOf(fuel) !== -1 ? "benzin" : fuel;
   }
 
-  function ageText(station) {
-    if (station.minutes_ago === null || station.minutes_ago === undefined) return "";
-    if (station.is_stale) return "";
-    var n = station.minutes_ago;
-    if (n < 1) return i18n.updated_just_now[lang];
-    if (n < 60) return i18n.updated_minutes_ago[lang].replace("{n}", n);
-    return i18n.updated_hours_ago[lang].replace("{n}", Math.floor(n / 60));
-  }
-
-  function statusBadgeHtml(station) {
-    var statusKey = effectiveStatus(station);
-    return (
-      '<span class="status-badge status-badge--' +
-      statusKey +
-      '">' +
-      icon(STATUS_ICON[statusKey]) +
-      statusLabel(station) +
-      "</span>"
-    );
-  }
-
-  // Время/очередь/цена для ОДНОЙ строки station (одной марки топлива).
-  // Используется как есть для metan/propan/одномарочного бензина, и
-  // повторяется на каждую марку для двухмарочного бензина (см. popupHtml) —
-  // так полная карточка не теряет ни одной текущей детали ни для одной
-  // из веток.
-  function stationMetaHtml(station) {
-    var metaRows = "";
-    if (station.is_confirmed && !station.is_stale) {
-      metaRows +=
-        '<div class="station-card__meta-row">' + icon("badgeCheck") + i18n.map_ui.map_confirmed_label[lang] + "</div>";
-    }
-    var age = ageText(station);
-    if (age) {
-      metaRows += '<div class="station-card__meta-row">' + icon("clock") + age + "</div>";
-    }
-    // i18n.queue_plain[station.queue_size] защитно проверяем — "битое"
-    // значение (не из no/small/big, напр. подделанный callback_data) не
-    // должно рушить рендер ВСЕЙ карты через необработанное исключение.
-    if (station.queue_size && !station.is_stale && i18n.queue_plain[station.queue_size]) {
-      metaRows +=
-        '<div class="station-card__meta-row">' +
-        icon("users") +
-        i18n.queue_plain[station.queue_size][lang] +
-        "</div>";
-    }
-    if (station.price && !station.is_stale) {
-      metaRows +=
-        '<div class="station-card__meta-row">' +
-        icon("banknote") +
-        formatPrice(station.price) +
-        " " +
-        i18n.map_ui.map_price_unit[lang] +
-        "</div>";
-    }
-    return metaRows ? '<div class="station-card__meta">' + metaRows + "</div>" : "";
-  }
-
-  function popupHtml(group) {
-    var first = group.rows[0];
-    var isMultiGrade = group.category === "benzin" && group.rows.length > 1;
-
-    var html = '<div class="station-card">';
-    html += '<div class="station-card__head">';
-    html += '<h3 class="station-card__name">' + escapeHtml(group.name) + "</h3>";
-    // Один общий статус-бейдж в заголовке имеет смысл только когда есть
-    // ровно один статус на станцию; у двухмарочного бензина у каждой марки
-    // свой статус, поэтому бейдж там переезжает вниз, к своей марке.
-    if (!isMultiGrade) {
-      html += statusBadgeHtml(first);
-    }
-    html += "</div>";
-
-    if (group.address) {
-      html +=
-        '<div class="station-card__address">' +
-        icon("mapPin") +
-        '<a target="_blank" rel="noopener" href="' +
-        routeLink(group.lat, group.lng) +
-        '">' +
-        escapeHtml(group.address) +
-        "</a></div>";
-    }
-
-    if (isMultiGrade) {
-      group.rows.forEach(function (row) {
-        html += '<div class="station-card__grade">';
-        html +=
-          '<div class="station-card__grade-head">' +
-          '<span class="station-card__grade-label">' + fuelLabel(row.fuel_type) + "</span>" +
-          statusBadgeHtml(row) +
-          "</div>";
-        html += stationMetaHtml(row);
-        html += "</div>";
-      });
-    } else {
-      if (group.category === "benzin") {
-        html += '<div class="station-card__grade-label">' + fuelLabel(first.fuel_type) + "</div>";
-      }
-      html += stationMetaHtml(first);
-    }
-
-    html +=
-      '<a class="station-card__route" target="_blank" rel="noopener" href="' +
-      routeLink(group.lat, group.lng) +
-      '">' +
-      icon("navigation") +
-      i18n.map_ui.map_address_link[lang] +
-      "</a>";
-    html += "</div>";
-    return html;
-  }
-
-  function formatPrice(price) {
-    return Math.round(price)
-      .toString()
-      .replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-  }
-
-  function escapeHtml(text) {
-    var div = document.createElement("div");
-    div.textContent = text;
-    return div.innerHTML;
-  }
-
-  function fuelLabel(key) {
-    return i18n.fuel_plain[key][lang];
-  }
-
-  function renderTopbar() {
-    document.querySelector(".topbar-brand__logo").innerHTML = icon("fuel");
-    // ❄️ — единственный новогодний акцент в заголовке (намеренно без второй
-    // иконки/бейджа рядом — см. комментарий у body.festive в style.css).
-    document.getElementById("title").textContent =
-      (i18n.festive ? "❄️ " : "") + i18n.map_ui.map_title[lang];
-    document.getElementById("lang-toggle").textContent = i18n.lang_plain_names[lang === "uz" ? "ru" : "uz"];
-    document.getElementById("station-count").innerHTML = icon("fuel") + stations.length;
-  }
-
-  // Детерминированная ротация по времени суток — сутки режутся на
-  // slotHours-часовые отрезки, индекс элемента — номер текущего отрезка по
-  // модулю длины пула: все открывшие приложение в один и тот же отрезок
-  // видят один и тот же элемент, а в следующий отрезок он сам сменится без
-  // перезагрузки (см. setInterval в конце файла). Общая для /tip_add и
-  // /news_add пулов.
-  function pickByTimeSlot(items, slotHours) {
-    if (!items || !items.length) return null;
-    var now = new Date();
-    var slot = Math.floor(now.getHours() / slotHours);
-    var dayIndex = Math.floor(now.getTime() / 86400000);
-    var idx = (dayIndex * (24 / slotHours) + slot) % items.length;
-    return items[idx];
-  }
-
-  // ===== Срочное объявление админа (топбар, правая колонка) =====
-  // /announce (см. bot/handlers/admin.py) — разовый текст на экстренный
-  // случай, показывается компактным бейджем под пилюлей погоды/языком,
-  // справа (см. .announce-banner в style.css). Пул /news_add (get_all_news)
-  // в этом месте интерфейса больше не показывается — сюда выводится только
-  // announce.
-  function renderAnnounceBanner() {
-    var el = document.getElementById("announce-banner");
-    var text = (i18n.announce && i18n.announce[lang]) || "";
-    if (!text) {
-      el.style.display = "none";
-      el.innerHTML = "";
-      return;
-    }
-    el.innerHTML = icon("megaphone") + "<span>" + escapeHtml(text) + "</span>";
-    el.style.display = "flex";
-  }
-
-  // ===== Рамка с полезными советами (топбар, под прогнозом погоды) =====
-  // Пул советов приходит с бэка (i18n.tips, см. get_all_tips() в
-  // bot/database.py), пополняется админом через /tip_add — без правки
-  // кода. Ротация — см. pickByTimeSlot() выше.
-  var TIP_SLOT_HOURS = 4; // 24 / 4 = 6 смен совета в сутки
-
-  function renderTip() {
-    var el = document.getElementById("tip-card");
-    var tip = pickByTimeSlot(i18n.tips, TIP_SLOT_HOURS);
-    if (!tip) {
-      el.style.display = "none";
-      return;
-    }
-    el.innerHTML = '<span class="tip-card__icon">💡</span><span></span>';
-    el.lastElementChild.textContent = tip[lang] || tip.ru || tip.uz;
-    el.style.display = "flex";
-  }
-
-  // ===== Погода в Ангрене (топбар) =====
-  // ПРОТОТИП: данные ниже — фиксированный мок (не Open-Meteo), ждёт
-  // подтверждения выбранного макета (циферблат + предупреждение о
-  // гололёде + 5 дней день/ночь) перед тем, как заводить реальный запрос
-  // к /api/weather. Верстка/иконки/логика уже боевые.
-  var WEATHER_ICON = {
-    clear: "sun",
-    partly: "cloudSun",
-    cloudy: "cloud",
-    rain: "cloudRain",
-    snow: "cloudSnow",
-  };
-
-  var WEEKDAY_SHORT = {
-    uz: ["Yak", "Dush", "Sesh", "Chor", "Pay", "Jum", "Shan"],
-    ru: ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"],
-  };
-
-  var MONTH_SHORT = {
-    uz: ["yan", "fev", "mar", "apr", "may", "iyun", "iyul", "avg", "sen", "okt", "noy", "dek"],
-    ru: ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"],
-  };
-
-  function mockWeatherDays() {
-    var conditions = ["snow", "cloudy", "rain", "partly", "clear"];
-    var dayTemps = [-2, 0, 1, 3, 4];
-    var nightTemps = [-6, -4, -1, 0, 1];
-    var today = new Date();
-    var days = [];
-    for (var i = 0; i < 5; i++) {
-      var d = new Date(today);
-      d.setDate(today.getDate() + i);
-      days.push({
-        weekday: WEEKDAY_SHORT[lang][d.getDay()],
-        date: d.getDate() + " " + MONTH_SHORT[lang][d.getMonth()],
-        condition: conditions[i],
-        day: dayTemps[i],
-        night: nightTemps[i],
-      });
-    }
-    return days;
-  }
-
-  function renderWeather() {
-    var days = mockWeatherDays();
-    var today = days[0];
-
-    // Пилюля в топбаре — компактный триггер поповера: иконка + сегодняшняя
-    // дневная температура, сам разворачиваемый прогноз — см. renderWeather
-    // ниже и .weather-popup в style.css.
-    document.getElementById("weather-pill").innerHTML =
-      icon(WEATHER_ICON[today.condition]) + "<span>" + today.day + "°</span>";
-
-    document.getElementById("weather-dial").innerHTML =
-      icon(WEATHER_ICON[today.condition]) +
-      '<div class="weather-dial__t">↑' + today.day + "° ↓" + today.night + "°</div>";
-
-    // Риск гололёда: ночная температура около/ниже нуля при осадках
-    // (снег/дождь) хотя бы в один из 5 дней — предупреждение общее для
-    // всей ленты, не привязано к конкретному дню (вариант "сегодня vs
-    // когда-то на неделе" меньше путает водителя, чем бейдж на одной
-    // карточке из пяти).
-    var icyRisk = days.some(function (d) {
-      return d.night <= 0 && (d.condition === "snow" || d.condition === "rain");
-    });
-    var warnEl = document.getElementById("weather-warn");
-    if (icyRisk) {
-      warnEl.style.display = "flex";
-      warnEl.innerHTML =
-        icon("alertTriangle") +
-        "<span>" +
-        (lang === "uz"
-          ? "Tungi gololyod xavfi — yo'lda ehtiyot bo'ling"
-          : "Риск гололёда ночью — осторожнее на дороге") +
-        "</span>";
-    } else {
-      warnEl.style.display = "none";
-    }
-
-    document.getElementById("weather-days").innerHTML = days
-      .map(function (d, i) {
-        return (
-          '<div class="weather-day">' +
-          '<div class="weather-day__wd">' +
-          (i === 0 ? (lang === "uz" ? "Bugun" : "Сегодня") : d.weekday) +
-          "</div>" +
-          '<div class="weather-day__date">' +
-          d.date +
-          "</div>" +
-          icon(WEATHER_ICON[d.condition]) +
-          '<div class="weather-day__t"><b>' +
-          d.day +
-          "°</b> / " +
-          d.night +
-          "°</div>" +
-          "</div>"
-        );
-      })
-      .join("");
-  }
-
-  // #map — position:absolute с top, который зависит от фактической высоты
-  // topbar (сам меняется, когда появляется/пропадает announce-banner — см.
-  // renderAnnounceBanner) + fuel-filter — вместо константы в CSS. Поповер
-  // погоды (#weather-popup) сюда НЕ входит: он position:absolute поверх
-  // карты и не участвует в потоке документа (см. positionWeatherPopup()).
-  function syncMapOffset() {
-    var header =
-      document.getElementById("topbar").offsetHeight +
-      document.getElementById("fuel-filter").offsetHeight;
-    document.getElementById("map").style.top = header + "px";
-    // Leaflet кеширует размер контейнера на момент L.map(...)/последнего
-    // invalidateSize() — после того, как мы меняем top (а значит, и высоту
-    // контейнера), карту нужно явно попросить пересчитать размер, иначе
-    // тайлы не дорисуются по новой границе.
-    if (map) map.invalidateSize();
-  }
-
-  // Поповер погоды позиционируется строго под topbar (который теперь одна
-  // компактная строка, но его высота всё равно может чуть плавать — другой
-  // язык/перенос текста), а не константой в CSS.
-  function positionWeatherPopup() {
-    var topbarH = document.getElementById("topbar").offsetHeight;
-    document.getElementById("weather-popup").style.top = topbarH + 8 + "px";
-  }
-
-  // Верхний фильтр — всегда ровно 4 категории (Все/Метан/Пропан/Бензин),
-  // АИ-92/АИ-95 в нём не разбиваются отдельно (см. ЗАДАЧА 2): это чисто
-  // фронтовое решение, "fuel_plain" от бэкенда по-прежнему содержит ai92/
-  // ai95 как отдельные ключи (нужны для popupHtml/тегов), поэтому список
-  // категорий фильтра задан явно, а не выведен из Object.keys(fuel_plain).
-  var FILTER_CATEGORIES = ["metan", "propan", "benzin"];
-
-  function renderFuelFilter() {
-    var container = document.getElementById("fuel-filter");
-    container.innerHTML = "";
-
-    var allChip = document.createElement("div");
-    allChip.className = "fuel-chip" + (activeFuel === "all" ? " active" : "");
-    allChip.innerHTML = icon("layoutGrid") + "<span>" + i18n.map_ui.map_filter_all[lang] + "</span>";
-    allChip.onclick = function () {
-      activeFuel = "all";
-      renderFuelFilter();
-      renderMarkers();
-    };
-    container.appendChild(allChip);
-
-    FILTER_CATEGORIES.forEach(function (key) {
-      var chip = document.createElement("div");
-      chip.className = "fuel-chip" + (activeFuel === key ? " active" : "");
-      chip.innerHTML = icon("fuel") + "<span>" + fuelLabel(key) + "</span>";
-      chip.onclick = function () {
-        activeFuel = key;
-        renderFuelFilter();
-        renderMarkers();
-      };
-      container.appendChild(chip);
-    });
-  }
-
-  function renderLegend() {
-    var container = document.getElementById("legend");
-    var rows = ["working", "queue", "low_fuel", "closed", "no_data"]
-      .map(function (key) {
-        var label = key === "no_data" ? i18n.status_plain_no_data[lang] : i18n.status_plain[key][lang];
-        return (
-          '<div class="legend-row"><span class="legend-dot" style="background:' +
-          STATUS_COLORS[key] +
-          '"></span>' +
-          label +
-          "</div>"
-        );
-      })
-      .join("");
-    container.innerHTML = '<div class="legend-title">' + i18n.map_ui.map_legend_title[lang] + "</div>" + rows;
-  }
-
-  // Физическая заправка с двумя марками бензина — сегодня это просто две
-  // строки /api/stations с одинаковыми name/address/координатами (см.
-  // bot/handlers/add_station.py — одна строка на марку, без отдельной
-  // таблицы). Группировка целиком на фронтенде: бэкенду НЕ нужно отдавать
-  // отдельную структуру вроде station_fuels — ключ "одна и та же точка на
-  // карте" уже однозначно виден в сегодняшнем плоском списке.
-  function groupKey(s) {
-    return s.name + "|" + s.address + "|" + s.lat.toFixed(5) + "|" + s.lng.toFixed(5);
-  }
-
-  function categoryOf(fuelType) {
-    return BENZIN_GRADES.indexOf(fuelType) !== -1 ? "benzin" : fuelType;
-  }
-
-  function groupStations(list) {
+  function buildPlaces(list) {
     var byKey = {};
     var order = [];
     list.forEach(function (s) {
-      var category = categoryOf(s.fuel_type);
-      // metan/propan не группируются между разными станциями — только
-      // бензин может иметь больше одной строки на одну и ту же точку.
-      var key = category === "benzin" ? groupKey(s) : "single:" + s.id;
+      var key = s.lat.toFixed(4) + "," + s.lng.toFixed(4) + "|" + normName(s.name);
       if (!byKey[key]) {
-        byKey[key] = {
-          key: key,
-          name: s.name,
-          address: s.address,
-          lat: s.lat,
-          lng: s.lng,
-          category: category,
-          rows: [],
-        };
+        byKey[key] = { key: key, name: s.name, address: s.address, lat: s.lat, lng: s.lng, rows: [] };
         order.push(key);
       }
       byKey[key].rows.push(s);
     });
+    placeByKey = byKey;
     return order.map(function (k) {
-      return byKey[k];
+      var p = byKey[k];
+      p.rows.sort(function (a, b) { return FUEL_ORDER.indexOf(a.fuel_type) - FUEL_ORDER.indexOf(b.fuel_type); });
+      p.cats = {};
+      p.rows.forEach(function (r) { p.cats[categoryOf(r.fuel_type)] = true; });
+      return p;
     });
   }
 
-  // "Лучший" статус группы — определяет цвет самой метки для двухмарочного
-  // бензина (где нет единого статуса): приоритет "есть рабочий вариант" >
-  // "есть хоть какая-то очередь/топливо" > "всё плохо/нет данных", чтобы
-  // цвет пина по-прежнему давал мгновенный сигнал "сюда стоит заехать?".
-  var STATUS_RANK = { working: 0, queue: 1, low_fuel: 2, closed: 3, no_data: 4 };
+  function placeRows(place) {
+    if (activeCat === "all") return place.rows;
+    return place.rows.filter(function (r) { return categoryOf(r.fuel_type) === activeCat; });
+  }
+
   function bestStatus(rows) {
     var best = "no_data";
+    rows.forEach(function (r) { if (STATUS_RANK[r.status] < STATUS_RANK[best]) best = r.status; });
+    return best;
+  }
+
+  function distanceM(aLat, aLng, bLat, bLng) {
+    var R = 6371000;
+    var dLat = ((bLat - aLat) * Math.PI) / 180;
+    var dLng = ((bLng - aLng) * Math.PI) / 180;
+    var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos((aLat * Math.PI) / 180) * Math.cos((bLat * Math.PI) / 180) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+
+  function placeDistance(place) {
+    if (!userPos) return null;
+    return distanceM(userPos.lat, userPos.lng, place.lat, place.lng);
+  }
+
+  function fmtDistance(m) {
+    if (m == null) return "";
+    if (m < 1000) return Math.round(m / 10) * 10 + " " + ui("m");
+    return (m / 1000).toFixed(1).replace(".", ",") + " " + ui("km");
+  }
+
+  function fmtPrice(price) {
+    return Math.round(price).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  }
+
+  function ageText(min) {
+    if (min == null) return "";
+    if (min < 1) return ui("just_now");
+    if (min < 60) return ui("min_ago").replace("{n}", min);
+    if (min < 48 * 60) return ui("hours_ago").replace("{n}", Math.floor(min / 60));
+    return ui("days_ago").replace("{n}", Math.floor(min / 1440));
+  }
+
+  function statusText(key) {
+    return (i18n.status[key] || i18n.status.no_data)[lang];
+  }
+
+  function fuelText(key) {
+    return i18n.fuel[key] ? i18n.fuel[key][lang] : key;
+  }
+
+  function catText(key) {
+    return key === "benzin" ? ui("benzin") : fuelText(key);
+  }
+
+  // ===================================================================
+  // Тема Telegram (светлая/тёмная) — меняется на лету
+  // ===================================================================
+  function applyTheme() {
+    var dark = tg ? tg.colorScheme === "dark" : window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    document.body.classList.toggle("tg-dark", !!dark);
+    var brand = dark ? "#0f1f4d" : "#1d4ed8";
+    if (tg) {
+      tgCall(function () { tg.setHeaderColor(brand); });
+      tgCall(function () { tg.setBackgroundColor(dark ? "#17212b" : "#ffffff"); });
+      tgCall(function () { if (tg.setBottomBarColor) tg.setBottomBarColor(dark ? "#17212b" : "#ffffff"); });
+    }
+  }
+
+  // ===================================================================
+  // Шапка, фильтр, объявление
+  // ===================================================================
+  function renderTopbar() {
+    document.querySelector(".brand__logo").innerHTML = icon("fuel");
+    document.getElementById("title").textContent = ui("title");
+    document.documentElement.lang = lang;
+    var count = places.filter(function (p) { return placeRows(p).length; }).length;
+    document.getElementById("station-count").textContent = ui("count").replace("{n}", count);
+    document.getElementById("lang-toggle").textContent = lang === "uz" ? "RU" : "UZ";
+    document.getElementById("lang-toggle").setAttribute("aria-label", lang === "uz" ? "Русский" : "Oʻzbekcha");
+
+    var ann = document.getElementById("announce-banner");
+    var text = (i18n.announce && i18n.announce[lang]) || "";
+    if (text) {
+      ann.innerHTML = icon("megaphone") + "<span>" + esc(text) + "</span>";
+      ann.hidden = false;
+    } else {
+      ann.hidden = true;
+      ann.innerHTML = "";
+    }
+  }
+
+  function renderFilter() {
+    var el = document.getElementById("fuel-filter");
+    var chips = ["all"].concat(CATEGORIES);
+    el.innerHTML = chips.map(function (key) {
+      var label = key === "all" ? ui("filter_all") : catText(key);
+      return '<button type="button" role="tab" class="chip' + (activeCat === key ? " chip--on" : "") +
+        '" data-cat="' + key + '" aria-selected="' + (activeCat === key) + '">' + esc(label) + "</button>";
+    }).join("");
+  }
+
+  document.getElementById("fuel-filter").addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-cat]");
+    if (!btn || btn.dataset.cat === activeCat) return;
+    activeCat = btn.dataset.cat;
+    haptic();
+    renderFilter();
+    renderTopbar();
+    renderMarkers();
+    renderSheet();
+  });
+
+  // ===================================================================
+  // Погода (Open-Meteo через наш сервер)
+  // ===================================================================
+  function renderWeather() {
+    var pill = document.getElementById("weather-pill");
+    var pop = document.getElementById("weather-popup");
+    if (!weather) {
+      pill.hidden = true;
+      pop.classList.remove("open");
+      return;
+    }
+    var cur = weather.current || {};
+    var temp = cur.temp == null ? "" : Math.round(cur.temp) + "°";
+    pill.innerHTML = icon(WEATHER_ICON[cur.kind] || "cloud") + "<span>" + temp + "</span>" + (weather.ice ? '<span class="pill-btn__dot"></span>' : "");
+    pill.setAttribute("aria-label", ui("weather_title"));
+    pill.hidden = false;
+
+    var days = weather.days || [];
+    var wd = i18n.ui.weekdays[lang];
+    var html = '<div class="weather-popup__head"><b>' + esc(ui("weather_title")) + "</b>";
+    if (cur.temp != null) {
+      html += '<span class="weather-popup__now">' + icon(WEATHER_ICON[cur.kind] || "cloud") + Math.round(cur.temp) + "° · " + esc(i18n.weather_codes[cur.kind][lang]) + "</span>";
+    }
+    html += "</div>";
+    if (weather.ice) {
+      html += '<div class="weather-warn">' + icon("alertTriangle") + "<span>" + esc(ui("weather_ice")) + "</span></div>";
+    }
+    html += '<div class="weather-days">' + days.map(function (d, i) {
+      var date = new Date(d.date + "T12:00:00");
+      return '<div class="weather-day"><div class="weather-day__wd">' + esc(i === 0 ? ui("today") : wd[date.getDay()]) + "</div>" +
+        icon(WEATHER_ICON[d.kind] || "cloud") +
+        '<div class="weather-day__t"><b>' + Math.round(d.tmax) + "°</b><span>" + Math.round(d.tmin) + "°</span></div></div>";
+    }).join("") + "</div>";
+    var tip = pickTip();
+    if (tip) html += '<div class="tip">💡 <span>' + esc(tip[lang] || tip.ru || tip.uz) + "</span></div>";
+    html += '<div class="weather-src"><a href="https://open-meteo.com/" target="_blank" rel="noopener">' + esc(ui("weather_source")) + "</a></div>";
+    pop.innerHTML = html;
+  }
+
+  function pickTip() {
+    var tips = i18n.tips || [];
+    if (!tips.length) return null;
+    var now = new Date();
+    var slot = Math.floor(now.getHours() / 4) + Math.floor(now.getTime() / 86400000) * 6;
+    return tips[slot % tips.length];
+  }
+
+  function positionPopup() {
+    var top = document.getElementById("topbar").offsetHeight;
+    document.getElementById("weather-popup").style.top = top + 8 + "px";
+  }
+
+  document.getElementById("weather-pill").addEventListener("click", function (e) {
+    e.stopPropagation();
+    positionPopup();
+    document.getElementById("weather-popup").classList.toggle("open");
+    haptic();
+  });
+  document.addEventListener("click", function (e) {
+    var pop = document.getElementById("weather-popup");
+    if (pop.classList.contains("open") && !pop.contains(e.target)) pop.classList.remove("open");
+  });
+
+  function loadWeather() {
+    return fetch("/api/weather")
+      .then(function (r) { return r.json(); })
+      .then(function (j) { weather = j && j.ok ? j : null; })
+      .catch(function () { weather = null; })
+      .then(function () { if (i18n) renderWeather(); });
+  }
+
+  // ===================================================================
+  // Карта и метки (обновляются на месте — открытая карточка не закрывается)
+  // ===================================================================
+  function markerHtml(place, rows) {
+    var status = bestStatus(rows);
+    var stale = rows.every(function (r) { return r.status === "no_data" && r.last_status && r.last_status !== "unknown"; });
+    var html = '<div class="pin pin--' + status + (stale ? " pin--stale" : "") + (sheetMode.key === place.key ? " pin--active" : "") + '">';
+    if (status === "working") html += '<span class="pin__pulse"></span>';
+    html += icon("fuel") + "</div>";
+    if (tagsVisible) {
+      html += '<div class="tag">' + rows.map(function (r) {
+        return '<span class="tag__pill tag__pill--' + r.status + '">' + FUEL_SHORT[r.fuel_type] +
+          (r.is_confirmed && r.status !== "no_data" ? '<i class="tag__ok"></i>' : "") + "</span>";
+      }).join("") + "</div>";
+    }
+    return html;
+  }
+
+  function renderMarkers() {
+    if (!map) return;
+    var seen = {};
+    places.forEach(function (place) {
+      var rows = placeRows(place);
+      if (!rows.length) return;
+      seen[place.key] = true;
+      var divIcon = L.divIcon({ className: "pin-wrap", html: markerHtml(place, rows), iconSize: [34, 34], iconAnchor: [17, 17] });
+      var m = markers[place.key];
+      if (m) {
+        m.setIcon(divIcon);
+        m.setLatLng([place.lat, place.lng]);
+      } else {
+        m = L.marker([place.lat, place.lng], { icon: divIcon, keyboard: true, title: place.name, riseOnHover: true });
+        m.on("click", (function (key) { return function () { openPlace(key, true); }; })(place.key));
+        m.addTo(map);
+        markers[place.key] = m;
+      }
+      m.setZIndexOffset(sheetMode.key === place.key ? 1000 : -STATUS_RANK[bestStatus(rows)] * 10);
+    });
+    Object.keys(markers).forEach(function (key) {
+      if (!seen[key]) {
+        map.removeLayer(markers[key]);
+        delete markers[key];
+      }
+    });
+  }
+
+  function initMap() {
+    map = L.map("map", { zoomControl: false, attributionControl: true, tap: true });
+    if (places.length) {
+      map.fitBounds(L.latLngBounds(places.map(function (p) { return [p.lat, p.lng]; })), { paddingTopLeft: [24, 70], paddingBottomRight: [24, 24], maxZoom: 15 });
+    } else {
+      map.setView(DEFAULT_CENTER, 13);
+    }
+    tagsVisible = map.getZoom() >= TAG_MIN_ZOOM;
+    map.on("zoomend", function () {
+      var show = map.getZoom() >= TAG_MIN_ZOOM;
+      if (show !== tagsVisible) {
+        tagsVisible = show;
+        renderMarkers();
+      }
+    });
+    map.on("click", function () {
+      if (sheetMode.kind === "place") showList();
+      else setExpanded(false);
+    });
+    if (i18n.maptiler_key) {
+      L.tileLayer("https://api.maptiler.com/maps/basic-v2/{z}/{x}/{y}.png?key=" + encodeURIComponent(i18n.maptiler_key), {
+        maxZoom: 20, attribution: '&copy; <a href="https://www.maptiler.com/copyright/" target="_blank">MapTiler</a> &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>',
+      }).addTo(map);
+    } else {
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>',
+      }).addTo(map);
+    }
+    map.attributionControl.setPrefix(false);
+  }
+
+  // ===================================================================
+  // Геолокация
+  // ===================================================================
+  function locate(opts) {
+    opts = opts || {};
+    return new Promise(function (resolve) {
+      if (!navigator.geolocation) return resolve(null);
+      var btn = document.getElementById("locate-btn");
+      btn.classList.add("fab--busy");
+      navigator.geolocation.getCurrentPosition(
+        function (pos) {
+          btn.classList.remove("fab--busy");
+          userPos = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy, at: Date.now() };
+          drawUser();
+          if (opts.fly) map.flyTo([userPos.lat, userPos.lng], Math.max(map.getZoom(), 15), { duration: 0.6 });
+          renderSheet();
+          resolve(userPos);
+        },
+        function () {
+          btn.classList.remove("fab--busy");
+          if (!opts.silent) toast(ui("locate_denied"), "warn");
+          resolve(null);
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+      );
+    });
+  }
+
+  function drawUser() {
+    if (!map || !userPos) return;
+    var ll = [userPos.lat, userPos.lng];
+    if (userMarker) userMarker.setLatLng(ll);
+    else userMarker = L.marker(ll, { icon: L.divIcon({ className: "me-wrap", html: '<span class="me"></span>', iconSize: [20, 20] }), interactive: false, zIndexOffset: 2000 }).addTo(map);
+  }
+
+  function freshUserPos() {
+    return userPos && Date.now() - userPos.at < 5 * 60 * 1000 ? userPos : null;
+  }
+
+  document.getElementById("locate-btn").addEventListener("click", function () {
+    haptic();
+    locate({ fly: true });
+  });
+
+  // Если доступ к геолокации уже был разрешён раньше — берём её тихо, без запроса.
+  function silentLocateIfAllowed() {
+    if (!navigator.permissions || !navigator.permissions.query) return;
+    navigator.permissions.query({ name: "geolocation" }).then(function (st) {
+      if (st.state === "granted") locate({ silent: true });
+    }).catch(function () {});
+  }
+
+  // ===================================================================
+  // Нижняя шторка: «Рядом» (список) или карточка заправки
+  // ===================================================================
+  var sheet = document.getElementById("sheet");
+  var sheetBody = document.getElementById("sheet-body");
+
+  // Высота открытой шторки: список — 72% экрана, карточка — по содержимому.
+  function openSheetHeight() {
+    var maxH = Math.min(window.innerHeight * 0.72, 600);
+    if (sheetMode.kind !== "place") return maxH;
+    var need = 30;
+    Array.prototype.forEach.call(sheetBody.children, function (c) { need += c.offsetHeight; });
+    return Math.max(260, Math.min(maxH, need));
+  }
+
+  function setExpanded(v) {
+    sheetExpanded = v;
+    if (v) document.documentElement.style.setProperty("--sheet-open", openSheetHeight() + "px");
+    sheet.classList.toggle("sheet--open", v);
+    document.body.classList.toggle("sheet-is-open", v);
+  }
+
+  // Высота шапки меняется (объявление, перенос строки) — карта и фильтр
+  // сдвигаются вслед за ней.
+  function syncLayout() {
+    var h = document.getElementById("topbar").offsetHeight;
+    document.documentElement.style.setProperty("--top-h", h + "px");
+    positionPopup();
+    if (map) map.invalidateSize();
+  }
+
+  function sortedPlaces() {
+    var list = places.filter(function (p) { return placeRows(p).length; });
+    if (freshUserPos() || userPos) {
+      list.sort(function (a, b) { return placeDistance(a) - placeDistance(b); });
+    } else {
+      list.sort(function (a, b) {
+        var d = STATUS_RANK[bestStatus(placeRows(a))] - STATUS_RANK[bestStatus(placeRows(b))];
+        return d || a.name.localeCompare(b.name);
+      });
+    }
+    return list;
+  }
+
+  function rowsSummary(rows) {
+    return rows.map(function (r) {
+      return '<span class="mini mini--' + r.status + '">' + icon(STATUS_ICON[r.status]) + esc(fuelText(r.fuel_type)) + "</span>";
+    }).join("");
+  }
+
+  function freshestAge(rows) {
+    var best = null;
     rows.forEach(function (r) {
-      var key = effectiveStatus(r);
-      if (STATUS_RANK[key] < STATUS_RANK[best]) best = key;
+      if (r.status !== "no_data" && r.minutes_ago != null && (best == null || r.minutes_ago < best)) best = r.minutes_ago;
     });
     return best;
   }
 
-  function markerIcon(color, pulsing) {
-    return L.divIcon({
-      className: "",
-      html:
-        '<div class="pin" style="background:' +
-        color +
-        '">' +
-        (pulsing ? '<span class="pin-pulse" style="background:' + color + '"></span>' : "") +
-        icon("fuel") +
-        "</div>",
-      iconSize: [28, 28],
+  function renderList() {
+    var list = sortedPlaces();
+    var html = '<div class="sheet__head"><div><h2>' + esc(userPos ? ui("near_title") : ui("list_title")) + "</h2>";
+    html += '<div class="sheet__sub">' + esc(userPos ? "" : ui("list_hint_geo")) + "</div></div></div>";
+    if (dataStale) html += '<div class="notice">' + esc(ui("stale_data")) + "</div>";
+    html += '<ul class="plist">';
+    list.forEach(function (p) {
+      var rows = placeRows(p);
+      var dist = placeDistance(p);
+      var age = freshestAge(rows);
+      html += '<li><button type="button" class="pitem" data-place="' + esc(p.key) + '">' +
+        '<span class="pitem__dot pitem__dot--' + bestStatus(rows) + '"></span>' +
+        '<span class="pitem__main"><b>' + esc(p.name) + '</b><span class="pitem__minis">' + rowsSummary(rows) + "</span></span>" +
+        '<span class="pitem__side">' + (dist != null ? "<b>" + fmtDistance(dist) + "</b>" : "") +
+        (age != null ? "<small>" + esc(ageText(age)) + "</small>" : "") + "</span></button></li>";
+    });
+    html += "</ul>";
+    html += legendHtml();
+    sheetBody.innerHTML = html;
+    sheetBody.insertAdjacentHTML("beforeend", '<div class="sheet__cta"><button type="button" class="cta" id="cta-mark">' + icon("checkCircle2") + esc(ui("mark_btn")) + "</button></div>");
+  }
+
+  function legendHtml() {
+    return '<div class="legend">' + ["working", "queue", "low_fuel", "closed", "no_data"].map(function (k) {
+      return '<span><i class="legend__dot legend__dot--' + k + '"></i>' + esc(statusText(k)) + "</span>";
+    }).join("") + "</div>";
+  }
+
+  function renderPlace(place) {
+    var rows = place.rows;
+    var dist = placeDistance(place);
+    var html = '<div class="sheet__head sheet__head--place">' +
+      '<button type="button" class="icon-btn" id="sheet-back" aria-label="back">' + icon("chevronLeft") + "</button>" +
+      "<div><h2>" + esc(place.name) + "</h2>" +
+      '<div class="sheet__sub">' + icon("mapPin") + esc(place.address || "") + (dist != null ? " · " + fmtDistance(dist) : "") + "</div></div></div>";
+    if (dataStale) html += '<div class="notice">' + esc(ui("stale_data")) + "</div>";
+    html += '<div class="fuels">';
+    rows.forEach(function (r) {
+      html += '<div class="fuel fuel--' + r.status + '">' +
+        '<div class="fuel__top"><span class="fuel__name">' + esc(fuelText(r.fuel_type)) + "</span>" +
+        '<span class="badge badge--' + r.status + '">' + icon(STATUS_ICON[r.status]) + esc(statusText(r.status)) + "</span></div>";
+      var meta = [];
+      if (r.status !== "no_data") {
+        if (r.minutes_ago != null) meta.push(icon("clock") + esc(ageText(r.minutes_ago)));
+        if (r.is_near) meta.push(icon("mapPin") + esc(ui("near_badge")));
+        if (r.is_confirmed) meta.push(icon("badgeCheck") + esc(ui("confirmed")));
+        if (r.queue_size && i18n.queue[r.queue_size]) meta.push(icon("users") + esc(i18n.queue[r.queue_size][lang]));
+      } else if (r.minutes_ago != null && r.last_status && r.last_status !== "unknown") {
+        meta.push(icon("clock") + esc(statusText(r.last_status)) + " · " + esc(ageText(r.minutes_ago)));
+      }
+      if (r.price) meta.push(icon("banknote") + fmtPrice(r.price) + " " + esc(ui("price_unit_sum")) + "/" + esc(r.price_unit[lang]));
+      if (meta.length) html += '<div class="fuel__meta"><span>' + meta.join("</span><span>") + "</span></div>";
+      html += "</div>";
+    });
+    html += "</div>";
+    html += '<div class="sheet__cta sheet__cta--two">' +
+      '<a class="cta cta--ghost" target="_blank" rel="noopener" href="https://yandex.ru/maps/?rtext=~' + place.lat + "," + place.lng + '&rtt=auto">' + icon("navigation") + esc(ui("route")) + "</a>" +
+      '<button type="button" class="cta" id="cta-mark-place">' + icon("pencil") + esc(ui("mark_btn")) + "</button></div>";
+    sheetBody.innerHTML = html;
+  }
+
+  function renderSheet() {
+    if (!i18n) return;
+    var scroll = sheetBody.scrollTop;
+    if (sheetMode.kind === "place" && placeByKey[sheetMode.key]) renderPlace(placeByKey[sheetMode.key]);
+    else {
+      sheetMode = { kind: "list" };
+      renderList();
+    }
+    sheetBody.scrollTop = scroll;
+  }
+
+  function openPlace(key, fromMap) {
+    var place = placeByKey[key];
+    if (!place) return;
+    haptic();
+    sheetMode = { kind: "place", key: key };
+    renderSheet();
+    sheetBody.scrollTop = 0;
+    setExpanded(true);
+    renderMarkers();
+    focusPlace(place);
+  }
+
+  // Ставим заправку в центр ВИДИМОЙ части карты (между фильтром и шторкой).
+  function focusPlace(place) {
+    var z = Math.max(map.getZoom(), 15);
+    var rect = map.getContainer().getBoundingClientRect();
+    var sheetTop = window.innerWidth >= 760 ? rect.bottom : window.innerHeight - openSheetHeight();
+    var visibleTop = rect.top + 56; // под фильтром топлива
+    var desiredY = (visibleTop + Math.min(sheetTop, rect.bottom)) / 2 - rect.top;
+    var dy = map.getSize().y / 2 - desiredY;
+    var pt = map.project([place.lat, place.lng], z).add([0, dy]);
+    map.flyTo(map.unproject(pt, z), z, { duration: 0.5 });
+  }
+
+  function showList() {
+    sheetMode = { kind: "list" };
+    renderSheet();
+    renderMarkers();
+    setExpanded(false);
+  }
+
+  sheetBody.addEventListener("click", function (e) {
+    var item = e.target.closest("[data-place]");
+    if (item) return openPlace(item.dataset.place, false);
+    if (e.target.closest("#sheet-back")) return showList();
+    if (e.target.closest("#cta-mark")) return startMarkFromList();
+    if (e.target.closest("#cta-mark-place")) return openMarkModal(placeByKey[sheetMode.key]);
+  });
+
+  // Перетаскивание шторки за «ручку» + тап по ней.
+  (function () {
+    var grab = document.getElementById("sheet-grab");
+    var startY = null;
+    var moved = false;
+    grab.addEventListener("pointerdown", function (e) {
+      startY = e.clientY;
+      moved = false;
+      grab.setPointerCapture(e.pointerId);
+    });
+    grab.addEventListener("pointermove", function (e) {
+      if (startY !== null && Math.abs(e.clientY - startY) > 8) moved = true;
+    });
+    grab.addEventListener("pointerup", function (e) {
+      if (startY === null) return;
+      var dy = e.clientY - startY;
+      startY = null;
+      if (!moved) return setExpanded(!sheetExpanded);
+      if (dy < -30) setExpanded(true);
+      else if (dy > 30) {
+        if (sheetExpanded) setExpanded(false);
+        else if (sheetMode.kind === "place") showList();
+      }
+    });
+  })();
+
+  // ===================================================================
+  // Отметка статуса с карты (Ф6) — правила те же, что в боте
+  // ===================================================================
+  function startMarkFromList() {
+    haptic();
+    locate({ silent: false }).then(function (pos) {
+      if (!pos) {
+        setExpanded(true);
+        return;
+      }
+      var near = sortedPlaces().filter(function (p) { return placeDistance(p) <= i18n.mark_radius_m; });
+      if (near.length === 1) openMarkModal(near[0]);
+      else if (near.length > 1) {
+        sheetMode = { kind: "list" };
+        renderSheet();
+        setExpanded(true);
+        toast(ui("near_title") + ": " + near.length, "info");
+      } else {
+        setExpanded(true);
+        toast(ui("mark_remote"), "info");
+      }
     });
   }
 
-  // Данные для одной пилюли: какой статус красить и показывать ли "поблёкший"
-  // вид. "Никогда не было данных" (unknown) — обычный плоский серый, как
-  // раньше. "Было известно, но устарело" (is_stale) — НЕ плоский серый, а
-  // поблёкшая версия ПОСЛЕДНЕГО известного статуса: это и есть явный сигнал
-  // свежести данных, который попросил пользователь — "была зелёной, но
-  // давно" читается иначе и полезнее, чем безликое "нет данных".
-  function pillStatusInfo(row) {
-    if (row.status === "unknown") return { key: "no_data", faded: false };
-    if (row.is_stale) return { key: row.status, faded: true };
-    return { key: row.status, faded: false };
+  var modal = document.getElementById("modal");
+  var modalCard = document.getElementById("modal-card");
+
+  function closeModal() {
+    modal.classList.remove("modal--open");
+    setTimeout(function () { modal.hidden = true; }, 200);
   }
 
-  // Две маленькие угловые метки поверх пилюли — ТОЛЬКО по свежим данным
-  // (как и в полной карточке, see stationMetaHtml): "подтверждено вторым
-  // водителем" (галочка сверху) и "очередь" (точка снизу, цвет — тяжесть
-  // очереди). Это и есть "главные показатели без клика", которые выбрал
-  // пользователь, помимо самого статуса — здесь они не текст, а просто
-  // два маленьких акцента, чтобы пилюля не превращалась в мини-карточку.
-  function pillBadgesHtml(row) {
-    var badges = "";
-    if (row.is_confirmed && !row.is_stale) {
-      badges += '<span class="tag-pill__badge tag-pill__badge--confirmed"></span>';
-    }
-    if (row.queue_size && row.queue_size !== "no" && !row.is_stale) {
-      badges +=
-        '<span class="tag-pill__badge tag-pill__badge--queue-' + row.queue_size + '"></span>';
-    }
-    return badges;
-  }
+  modal.addEventListener("click", function (e) {
+    if (e.target.dataset.close) closeModal();
+  });
 
-  // Содержимое постоянной подписи под меткой — ЗАДАЧА 1: видно сразу, без
-  // клика. Один компактный пилл на статус/марку (цвет + иконка + 2 угловых
-  // акцента + для бензина — цифра марки) — так одномарочная и двухмарочная
-  // бензиновая станция выглядят по-разному уже на этом уровне, не открывая
-  // карточку.
-  function tagHtml(group) {
-    if (group.category === "benzin") {
-      return group.rows
-        .map(function (row) {
-          var info = pillStatusInfo(row);
-          return (
-            '<span class="tag-pill' + (info.faded ? " tag-pill--faded" : "") + '" style="background:' +
-            STATUS_COLORS[info.key] +
-            '">' +
-            GRADE_SHORT[row.fuel_type] +
-            icon(STATUS_ICON[info.key]) +
-            pillBadgesHtml(row) +
-            "</span>"
-          );
-        })
-        .join("");
+  function openMarkModal(place) {
+    if (!place) return;
+    haptic();
+    if (!initData) {
+      toast(ui("mark_need_tg"), "warn");
+      return;
     }
-    var row = group.rows[0];
-    var info = pillStatusInfo(row);
-    return (
-      '<span class="tag-pill tag-pill--plain' + (info.faded ? " tag-pill--faded" : "") + '" style="background:' +
-      STATUS_COLORS[info.key] +
-      '">' +
-      icon(STATUS_ICON[info.key]) +
-      pillBadgesHtml(row) +
-      "</span>"
-    );
-  }
-
-  function renderMarkers() {
-    markers.forEach(function (m) {
-      map.removeLayer(m);
+    var pos = freshUserPos();
+    var dist = pos ? distanceM(pos.lat, pos.lng, place.lat, place.lng) : null;
+    var isNear = dist != null && dist <= i18n.mark_radius_m;
+    var html = '<div class="modal__head"><div><h3>' + esc(ui("mark_title")) + "</h3><div class=\"sheet__sub\">" + esc(place.name) + "</div></div>" +
+      '<button type="button" class="icon-btn" data-close="1" aria-label="close">' + icon("x") + "</button></div>";
+    html += '<div class="geo-note ' + (isNear ? "geo-note--ok" : "") + '">' + esc(isNear ? ui("mark_near") : ui("mark_remote")) + "</div>";
+    place.rows.forEach(function (r) {
+      if (place.rows.length > 1) html += '<div class="mark-fuel">' + esc(fuelText(r.fuel_type)) + "</div>";
+      html += '<div class="mark-grid">' + STATUS_ORDER.map(function (s) {
+        return '<button type="button" class="mark-btn mark-btn--' + s + '" data-sid="' + r.id + '" data-status="' + s + '">' + icon(STATUS_ICON[s]) + "<span>" + esc(statusText(s)) + "</span></button>";
+      }).join("") + "</div>";
     });
-    markers = [];
-
-    var groups = groupStations(stations).filter(function (g) {
-      return activeFuel === "all" || g.category === activeFuel;
-    });
-
-    groups.forEach(function (group) {
-      var isMultiGrade = group.category === "benzin" && group.rows.length > 1;
-      var statusKey = isMultiGrade ? bestStatus(group.rows) : effectiveStatus(group.rows[0]);
-      var color = STATUS_COLORS[statusKey];
-      var marker = L.marker([group.lat, group.lng], {
-        icon: markerIcon(color, statusKey === "working"),
-      }).addTo(map);
-      marker.bindPopup(popupHtml(group));
-      marker.bindTooltip(tagHtml(group), {
-        permanent: true,
-        direction: "top",
-        offset: [0, -14],
-        className: "station-tag",
-        interactive: false,
+    html += '<button type="button" class="cta cta--ghost cta--block" data-close="1">' + esc(ui("cancel")) + "</button>";
+    modalCard.innerHTML = html;
+    modal.hidden = false;
+    requestAnimationFrame(function () { modal.classList.add("modal--open"); });
+    if (!pos) {
+      locate({ silent: true }).then(function (p) {
+        if (!p || !modal.classList.contains("modal--open")) return;
+        var d = distanceM(p.lat, p.lng, place.lat, place.lng);
+        var note = modalCard.querySelector(".geo-note");
+        if (note && d <= i18n.mark_radius_m) {
+          note.textContent = ui("mark_near");
+          note.classList.add("geo-note--ok");
+        }
       });
-      if (tagsVisible) marker.openTooltip();
-      markers.push(marker);
+    }
+  }
+
+  modalCard.addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-status]");
+    if (!btn || btn.disabled) return;
+    var all = modalCard.querySelectorAll(".mark-btn");
+    Array.prototype.forEach.call(all, function (b) { b.disabled = true; });
+    btn.classList.add("mark-btn--busy");
+    var pos = freshUserPos();
+    var body = { initData: initData, station_id: Number(btn.dataset.sid), status: btn.dataset.status };
+    if (pos) {
+      body.lat = pos.lat;
+      body.lng = pos.lng;
+    }
+    fetch("/api/mark", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().catch(function () { return {}; }); })
+      .then(function (j) {
+        if (j.ok) {
+          haptic("ok");
+          closeModal();
+          toast(j.message || "✅", "ok");
+          refresh();
+        } else {
+          haptic("warning");
+          Array.prototype.forEach.call(all, function (b) { b.disabled = false; });
+          btn.classList.remove("mark-btn--busy");
+          toast(j.message || ui("mark_error"), "warn");
+          if (j.outcome === "duplicate" || j.outcome === "protected" || j.outcome === "rate_limited") closeModal();
+        }
+      })
+      .catch(function () {
+        haptic("error");
+        Array.prototype.forEach.call(all, function (b) { b.disabled = false; });
+        btn.classList.remove("mark-btn--busy");
+        toast(ui("mark_error"), "warn");
+      });
+  });
+
+  // ===================================================================
+  // Уведомление внизу
+  // ===================================================================
+  var toastTimer = null;
+  function toast(text, kind) {
+    var el = document.getElementById("toast");
+    el.textContent = text;
+    el.className = "toast toast--" + (kind || "info");
+    el.hidden = false;
+    requestAnimationFrame(function () { el.classList.add("toast--show"); });
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      el.classList.remove("toast--show");
+      setTimeout(function () { el.hidden = true; }, 250);
+    }, 4200);
+  }
+
+  // ===================================================================
+  // Загрузка и обновление
+  // ===================================================================
+  function fetchJson(url) {
+    return fetch(url, { cache: "no-store" }).then(function (r) {
+      if (!r.ok && r.status !== 200) throw new Error("HTTP " + r.status);
+      return r.json().then(function (j) { return { json: j, stale: r.headers.get("X-Data-Stale") === "1" }; });
     });
   }
 
-  // Подписи выключаются при отдалении (см. TAG_MIN_ZOOM) — не перерисовывая
-  // маркеры заново, просто открывая/закрывая уже привязанные тултипы.
-  function updateTagVisibility() {
-    var shouldShow = map.getZoom() >= TAG_MIN_ZOOM;
-    if (shouldShow === tagsVisible) return;
-    tagsVisible = shouldShow;
-    markers.forEach(function (m) {
-      if (tagsVisible) m.openTooltip();
-      else m.closeTooltip();
-    });
+  function applyData(i18nRes, stRes) {
+    i18n = i18nRes.json;
+    stations = stRes.json;
+    dataStale = stRes.stale;
+    places = buildPlaces(stations);
   }
 
   function renderAll() {
     renderTopbar();
-    renderAnnounceBanner();
+    renderFilter();
     renderWeather();
-    renderTip();
-    renderFuelFilter();
-    renderLegend();
     renderMarkers();
-    syncMapOffset();
-    positionWeatherPopup();
+    renderSheet();
+    document.getElementById("locate-btn").innerHTML = icon("locate");
+    document.getElementById("locate-btn").setAttribute("aria-label", ui("locate_me"));
+    if (i18n.festive) startFestive();
+    syncLayout();
   }
 
-  function mapCenter() {
-    if (!stations.length) return [41.0167, 70.1442];
-    var sumLat = 0;
-    var sumLng = 0;
-    stations.forEach(function (s) {
-      sumLat += s.lat;
-      sumLng += s.lng;
-    });
-    return [sumLat / stations.length, sumLng / stations.length];
+  function refresh() {
+    return Promise.all([fetchJson("/api/i18n"), fetchJson("/api/stations")])
+      .then(function (res) {
+        applyData(res[0], res[1]);
+        renderAll();
+      })
+      .catch(function () {
+        dataStale = true;
+        renderSheet();
+      });
   }
 
-  // Telegram.WebApp.colorScheme ("light"/"dark") — читаем один раз при
-  // запуске (Mini App не переключает тему посреди сессии без перезапуска)
-  // и просто переключаем класс на body: вся тёмная палитра — в style.css
-  // (body.tg-dark ...), здесь только определение режима.
-  function applyTelegramTheme() {
-    var scheme = (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.colorScheme) || "light";
-    document.body.classList.toggle("tg-dark", scheme === "dark");
+  function askLangFromBot() {
+    if (!initData || urlLang) return Promise.resolve();
+    return fetch("/api/me", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ initData: initData }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (j && j.ok && (j.lang === "uz" || j.lang === "ru")) lang = j.lang; })
+      .catch(function () {});
   }
 
-  // Кастомный Leaflet-контрол "моё местоположение" — рядом со штатными
-  // +/- (Leaflet сам не умеет геолокацию, а 2ГИС/Яндекс.Карты/Google Maps
-  // показывают эту кнопку по умолчанию, см. аудит).
-  var userMarker = null;
-  function locateMe() {
-    if (!navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition(
-      function (pos) {
-        var latlng = [pos.coords.latitude, pos.coords.longitude];
-        if (userMarker) map.removeLayer(userMarker);
-        userMarker = L.circleMarker(latlng, {
-          radius: 8,
-          color: "#2563EB",
-          weight: 3,
-          fillColor: "#60A5FA",
-          fillOpacity: 1,
-        }).addTo(map);
-        map.setView(latlng, 15);
-      },
-      function () {
-        alert(i18n.map_ui.map_locate_denied[lang]);
-      },
-      { enableHighAccuracy: true, timeout: 8000 }
-    );
-  }
-
-  function addLocateControl() {
-    var LocateControl = L.Control.extend({
-      options: { position: "topleft" },
-      onAdd: function () {
-        var btn = L.DomUtil.create("button", "locate-btn");
-        btn.type = "button";
-        btn.innerHTML = icon("locate");
-        btn.title = i18n.map_ui.map_locate_me[lang];
-        L.DomEvent.on(btn, "click", function (e) {
-          L.DomEvent.stop(e);
-          locateMe();
-        });
-        return btn;
-      },
-    });
-    map.addControl(new LocateControl());
-  }
-
-  // Живые данные без перезагрузки страницы (см. аудит — раньше /api/*
-  // запрашивались только один раз при открытии): раз в REFRESH_INTERVAL_MS
-  // подтягиваем заново i18n (объявление/новости/советы тоже обновятся) и
-  // список станций, перерисовываем маркеры — вид/зум карты не трогаем.
-  var REFRESH_INTERVAL_MS = 60 * 1000;
-  function fetchData() {
-    return Promise.all([
-      fetch("/api/i18n").then(function (r) {
-        return r.json();
-      }),
-      fetch("/api/stations").then(function (r) {
-        return r.json();
-      }),
-    ]);
-  }
-
-  function startAutoRefresh() {
-    setInterval(function () {
-      fetchData()
-        .then(function (results) {
-          i18n = results[0];
-          stations = results[1];
-          renderAll();
-        })
-        .catch(function () {
-          // Один неудачный опрос — не повод что-то показывать пользователю,
-          // следующий через REFRESH_INTERVAL_MS всё исправит сам.
-        });
-    }, REFRESH_INTERVAL_MS);
-  }
-
-  function showLoadError(err) {
-    var loading = document.getElementById("loading");
-    loading.innerHTML =
-      '<div class="load-error">Error: ' +
-      String(err) +
-      '<button type="button" class="load-retry-btn">' +
-      icon("refreshCw") +
-      "<span>Qayta urinish / Повторить</span>" +
-      "</button></div>";
-    loading.querySelector(".load-retry-btn").onclick = function () {
-      loading.innerHTML =
-        '<div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div>';
+  function showLoadError() {
+    var el = document.getElementById("loading");
+    var ru = lang === "ru";
+    el.innerHTML = '<div class="load-error"><p>' + (ru ? "Не удалось загрузить данные." : "Maʼlumotni yuklab boʻlmadi.") +
+      '</p><button type="button" class="cta" id="retry">' + icon("refreshCw") + (ru ? "Повторить" : "Qayta urinish") + "</button></div>";
+    document.getElementById("retry").onclick = function () {
+      el.innerHTML = '<div class="loading__logo"></div><div class="skeleton"></div><div class="skeleton skeleton--short"></div>';
       init();
     };
   }
 
   function init() {
-    fetchData()
-      .then(function (results) {
-        i18n = results[0];
-        stations = results[1];
-
-        applyTelegramTheme();
-        document.body.classList.toggle("festive", i18n.festive === true);
-        if (i18n.festive) {
-          startSnow();
-          document.getElementById("festive-art").innerHTML = festiveArtSvg();
-        }
-
+    applyTheme();
+    Promise.all([fetchJson("/api/i18n"), fetchJson("/api/stations"), askLangFromBot()])
+      .then(function (res) {
+        if (!Array.isArray(res[1].json)) throw new Error("bad data");
+        applyData(res[0], res[1]);
         if (!map) {
-          // fitBounds по реальным станциям вместо фиксированного zoom 14 —
-          // при любом реальном разбросе точек все они видны уже на первом
-          // экране (см. аудит: mapCenter()+zoom 14 мог обрезать часть
-          // станций за кадром).
-          map = L.map("map", { zoomControl: true });
-          if (stations.length) {
-            map.fitBounds(
-              L.latLngBounds(stations.map(function (s) { return [s.lat, s.lng]; })),
-              { padding: [24, 24], maxZoom: 16 }
-            );
-          } else {
-            map.setView(mapCenter(), 14);
-          }
-          tagsVisible = map.getZoom() >= TAG_MIN_ZOOM;
-          map.on("zoomend", updateTagVisibility);
-
-          if (i18n.maptiler_key) {
-            // MapTiler (бесплатный тариф, свой API-ключ) — светлый минимали-
-            // стичный стиль на данных OSM, то есть с теми же подробными
-            // названиями улиц/махаллей, что и в обычном OSM, но без визуального
-            // шума дефолтной плитки.
-            L.tileLayer(
-              "https://api.maptiler.com/maps/basic-v2/{z}/{x}/{y}.png?key=" + i18n.maptiler_key,
-              { maxZoom: 20, attribution: "&copy; MapTiler &copy; OpenStreetMap contributors" }
-            ).addTo(map);
-          } else {
-            // Временный фоллбек, пока MAPTILER_KEY не задан (см. bot/config.py):
-            // пробовали светлый Esri "Light Gray Canvas" — выглядит чище, но
-            // для Ангрена у него почти нет подписанных улиц (данные HERE/Garmin
-            // слабо покрывают такие города). Обычная OSM-плитка менее
-            // "дорогая" на вид, зато показывает все названия как раньше —
-            // данные важнее стиля, пока нет ключа.
-            L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-              maxZoom: 19,
-              attribution: "&copy; OpenStreetMap contributors",
-            }).addTo(map);
-          }
-
-          addLocateControl();
-          startAutoRefresh();
+          renderTopbar();
+          syncLayout();
+          initMap();
+          setInterval(refresh, REFRESH_MS);
+          setInterval(loadWeather, 30 * 60 * 1000);
         }
-
         renderAll();
-        document.getElementById("loading").style.display = "none";
+        loadWeather();
+        silentLocateIfAllowed();
+        var loading = document.getElementById("loading");
+        loading.classList.add("loading--hide");
+        setTimeout(function () { loading.style.display = "none"; }, 300);
       })
-      .catch(function (err) {
-        showLoadError(err);
-      });
+      .catch(showLoadError);
   }
 
-  // Лёгкий декоративный снег для новогоднего слоя (festive-режим) — просто
-  // падающие точки на прозрачном canvas поверх карты, без влияния на логику.
-  // Уважаем prefers-reduced-motion: для таких пользователей анимация —
-  // не эстетика, а источник дискомфорта, а сама по себе карта работает и
-  // без снега.
-  function startSnow() {
-    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      return;
-    }
+  document.getElementById("lang-toggle").addEventListener("click", function () {
+    lang = lang === "uz" ? "ru" : "uz";
+    localStorage.setItem(LANG_KEY, lang);
+    haptic();
+    if (i18n) renderAll();
+  });
+
+  if (tg) {
+    tgCall(function () {
+      tg.onEvent("themeChanged", applyTheme);
+    });
+  } else if (window.matchMedia) {
+    var mq = window.matchMedia("(prefers-color-scheme: dark)");
+    if (mq.addEventListener) mq.addEventListener("change", applyTheme);
+  }
+
+  window.addEventListener("resize", function () {
+    syncLayout();
+  });
+
+  // ===================================================================
+  // Праздничный режим: снег (уважаем «уменьшить движение»)
+  // ===================================================================
+  var festiveStarted = false;
+  function startFestive() {
+    if (festiveStarted) return;
+    festiveStarted = true;
+    document.body.classList.add("festive");
+    document.getElementById("festive-art").textContent = "❄️";
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     var canvas = document.getElementById("snow");
     var ctx = canvas.getContext("2d");
-
     function resize() {
       canvas.width = window.innerWidth;
       canvas.height = window.innerHeight;
     }
     resize();
     window.addEventListener("resize", resize);
-
-    // Две "глубины" хлопьев (побольше/помедленнее + помельче/побыстрее) и
-    // лёгкий горизонтальный снос синусоидой — делает снег на весь экран
-    // объёмным, а не однообразной вертикальной "строчкой" точек.
     var flakes = [];
-    for (var i = 0; i < 60; i++) {
+    for (var i = 0; i < 45; i++) {
       var big = Math.random() < 0.3;
-      flakes.push({
-        x: Math.random() * canvas.width,
-        y: Math.random() * canvas.height,
-        r: big ? 2.2 + Math.random() * 1.8 : 0.8 + Math.random() * 1.4,
-        s: big ? 0.3 + Math.random() * 0.4 : 0.6 + Math.random() * 0.9,
-        a: big ? 0.35 + Math.random() * 0.25 : 0.6 + Math.random() * 0.35,
-        sway: 0.4 + Math.random() * 0.8,
-        phase: Math.random() * Math.PI * 2,
-      });
+      flakes.push({ x: Math.random() * canvas.width, y: Math.random() * canvas.height, r: big ? 2 + Math.random() * 1.6 : 0.8 + Math.random() * 1.2, s: big ? 0.3 + Math.random() * 0.4 : 0.6 + Math.random() * 0.8, a: big ? 0.45 : 0.75, sway: 0.4 + Math.random() * 0.8, phase: Math.random() * 6.28 });
     }
-
     (function loop(t) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#fff";
       flakes.forEach(function (f) {
         f.y += f.s;
-        if (f.y > canvas.height) {
-          f.y = -4;
-          f.x = Math.random() * canvas.width;
-        }
-        var x = f.x + Math.sin(t / 1000 + f.phase) * f.sway * 6;
-        ctx.fillStyle = "rgba(255, 255, 255, " + f.a + ")";
+        if (f.y > canvas.height) { f.y = -4; f.x = Math.random() * canvas.width; }
+        ctx.globalAlpha = f.a;
         ctx.beginPath();
-        ctx.arc(x, f.y, f.r, 0, Math.PI * 2);
+        ctx.arc(f.x + Math.sin(t / 1000 + f.phase) * f.sway * 6, f.y, f.r, 0, 6.283);
         ctx.fill();
       });
       requestAnimationFrame(loop);
     })(0);
   }
-
-  document.getElementById("lang-toggle").onclick = function () {
-    lang = lang === "uz" ? "ru" : "uz";
-    localStorage.setItem(STORAGE_KEY, lang);
-    if (i18n) renderAll();
-  };
-
-  // Пилюля погоды разворачивает/сворачивает поповер поверх карты (см.
-  // .weather-popup в style.css) — не меняет разметку/высоту topbar. Клик
-  // вне поповера и вне самой пилюли его закрывает.
-  document.getElementById("weather-pill").onclick = function (e) {
-    e.stopPropagation();
-    document.getElementById("weather-popup").classList.toggle("open");
-  };
-  document.addEventListener("click", function (e) {
-    var popup = document.getElementById("weather-popup");
-    if (!popup.classList.contains("open")) return;
-    if (!popup.contains(e.target)) popup.classList.remove("open");
-  });
-
-  // Заголовок/счётчик/новостная карусель могут перенести слова/карточки на
-  // другую строку при смене ширины окна (поворот телефона и т.п.) — высота
-  // topbar/карусели меняется, карту и поповер погоды нужно подвинуть/
-  // пересчитать заново.
-  window.addEventListener("resize", function () {
-    if (i18n) {
-      syncMapOffset();
-      positionWeatherPopup();
-    }
-  });
-
-  // Совет меняется по времени суток (см. TIP_SLOT_HOURS в renderTip) даже
-  // без перезагрузки страницы — проверяем раз в 5 минут, этого достаточно,
-  // чтобы смена произошла в пределах ближайшей минуты-другой после границы
-  // отрезка, если водитель держит приложение открытым долго.
-  setInterval(function () {
-    if (i18n) {
-      renderTip();
-      syncMapOffset();
-    }
-  }, 5 * 60 * 1000);
 
   init();
 })();

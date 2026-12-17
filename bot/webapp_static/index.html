@@ -2,58 +2,62 @@
 <html lang="uz">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Angren Zapravka — Xarita / Карта</title>
-<link rel="icon" type="image/svg+xml" href="/static/logo.svg" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Angren zapravkalari · Заправки Ангрена</title>
+<link rel="icon" type="image/svg+xml" href="/static/logo.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-<link rel="stylesheet" href="/static/style.css" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/static/style.css">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
-  <canvas id="snow"></canvas>
+  <canvas id="snow" aria-hidden="true"></canvas>
 
-  <div id="topbar">
+  <header id="topbar">
     <div id="festive-art" aria-hidden="true"></div>
     <div class="topbar-row">
-      <div class="topbar-brand">
-        <div class="topbar-brand__logo"></div>
-        <div class="topbar-brand__text">
-          <div id="title"></div>
+      <div class="brand">
+        <div class="brand__logo" aria-hidden="true"></div>
+        <div class="brand__text">
+          <h1 id="title">Angren zapravkalari</h1>
           <div id="station-count"></div>
         </div>
       </div>
-      <div class="topbar-right">
-        <div class="topbar-actions">
-          <button id="weather-pill" class="weather-pill" type="button"></button>
-          <button id="lang-toggle" class="lang-btn"></button>
-        </div>
-        <div id="announce-banner" class="announce-banner"></div>
+      <div class="topbar-actions">
+        <button id="weather-pill" class="pill-btn" type="button" hidden></button>
+        <button id="lang-toggle" class="pill-btn" type="button"></button>
       </div>
     </div>
+    <div id="announce-banner" class="announce" hidden></div>
+  </header>
+
+  <div id="fuel-filter" class="chips" role="tablist"></div>
+
+  <div id="weather-popup" class="weather-popup" role="dialog" aria-modal="false"></div>
+
+  <div id="map" aria-label="map"></div>
+
+  <button id="locate-btn" class="fab" type="button"></button>
+
+  <section id="sheet" class="sheet" aria-live="polite">
+    <div class="sheet__grab" id="sheet-grab"><span></span></div>
+    <div id="sheet-body" class="sheet__body"></div>
+  </section>
+
+  <div id="modal" class="modal" hidden>
+    <div class="modal__backdrop" data-close="1"></div>
+    <div class="modal__card" role="dialog" aria-modal="true" id="modal-card"></div>
   </div>
 
-  <div id="weather-popup" class="weather-popup">
-    <div class="weather-popup__top">
-      <div id="weather-dial" class="weather-dial"></div>
-      <div id="weather-warn" class="weather-warn"></div>
-    </div>
-    <div id="weather-days" class="weather-days"></div>
-    <div id="tip-card" class="tip-card"></div>
-  </div>
+  <div id="toast" class="toast" role="status" hidden></div>
 
-  <div id="fuel-filter"></div>
-
-  <div id="map"></div>
-
-  <div id="legend"></div>
-
-  <div id="loading">
-    <div class="skeleton-row"></div>
-    <div class="skeleton-row"></div>
-    <div class="skeleton-row"></div>
+  <div id="loading" class="loading">
+    <div class="loading__logo"></div>
+    <div class="skeleton"></div>
+    <div class="skeleton skeleton--short"></div>
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
