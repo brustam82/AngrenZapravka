@@ -5,82 +5,151 @@ import os
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import BotCommand, BotCommandScopeChat
+from aiogram.types import (
+    BotCommand,
+    BotCommandScopeChat,
+    BotCommandScopeDefault,
+    ErrorEvent,
+    MenuButtonWebApp,
+    WebAppInfo,
+)
 from aiohttp import web
 
-from bot.config import ADMIN_IDS, BOT_TOKEN
-from bot.database import init_db, seed_if_empty
+from bot import database as db
+from bot.config import ADMIN_IDS, BOT_TOKEN, MAP_URL
 from bot.handlers import get_main_router
-from bot.middlewares import LanguageMiddleware
+from bot.i18n import (
+    ADMIN_COMMANDS,
+    BOT_DESCRIPTION,
+    BOT_SHORT_DESCRIPTION,
+    COMMANDS,
+    MENU_BUTTON_TEXT,
+    t,
+)
+from bot.keyboards import INLINE_SHARE, main_menu
+from bot.middlewares import LanguageMiddleware, ResetStateMiddleware
 from bot.seed_data import SEED_STATIONS
+from bot.storage import PostgresStorage
 from bot.webapp import build_web_app
 
-# Render Free Web Service требует открытый HTTP-порт, иначе деплой считается
-# неудавшимся, и не "засыпает" сервис, пока на этот порт приходят запросы.
-# То же приложение, помимо простого "ok" на "/" для внешнего пингера
-# (UptimeRobot и т.п.), отдаёт страницу с картой заправок (/map) и её API —
-# см. bot/webapp.py.
-async def run_web_server() -> None:
+logger = logging.getLogger("angrenzapravka")
+
+
+async def run_web_server(bot: Bot) -> None:
+    """Открываем порт сразу — Render считает сервис живым, даже пока база
+    ещё подключается. "/" — "ok" для UptimeRobot, /map — карта."""
     port = int(os.getenv("PORT", "10000"))
-    app = build_web_app()
-    runner = web.AppRunner(app)
+    runner = web.AppRunner(build_web_app(bot))
     await runner.setup()
-    site = web.TCPSite(runner, host="0.0.0.0", port=port)
-    await site.start()
+    await web.TCPSite(runner, host="0.0.0.0", port=port).start()
+    logger.info("web server on port %s", port)
 
 
-async def run_bot() -> None:
-    if not BOT_TOKEN:
-        raise RuntimeError("BOT_TOKEN не задан. Заполни .env по образцу .env.example")
+async def init_db_with_retry() -> None:
+    delay = 2
+    while True:
+        try:
+            await db.init_db()
+            await db.seed_if_empty(SEED_STATIONS)
+            logger.info("database ready")
+            return
+        except Exception:
+            logger.exception("database not ready, retry in %ss", delay)
+            await db.close_pool()
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 60)
 
-    await init_db()
-    await seed_if_empty(SEED_STATIONS)
 
-    bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
-    dp = Dispatcher(storage=MemoryStorage())
-    dp.message.outer_middleware(LanguageMiddleware())
-    dp.callback_query.outer_middleware(LanguageMiddleware())
-    dp.include_router(get_main_router())
+def _commands(lang: str, table: dict) -> list[BotCommand]:
+    return [BotCommand(command=cmd, description=labels[lang]) for cmd, labels in table.items()]
 
-    # Короткие описания команд в native-меню Telegram (кнопка "/" слева от
-    # поля ввода) — названия двуязычные, т.к. команда не привязана к языку
-    # конкретного пользователя.
-    await bot.set_my_commands(
-        [
-            BotCommand(command="start", description="Qayta ishga tushirish / Перезапустить"),
-            BotCommand(command="menu", description="Bosh menyu / Главное меню"),
-            BotCommand(command="help", description="Yordam / Помощь"),
-            BotCommand(command="profile", description="Mening hissam / Мой вклад"),
-        ]
-    )
 
-    # /edit и /delete скрыты от обычных пользователей — показываются только
-    # в персональном меню команд администратора (ADMIN_IDS), сама проверка
-    # прав всё равно дублируется внутри handlers/admin.py.
-    admin_commands = [
-        BotCommand(command="edit", description="Zapravkani tahrirlash / Редактировать заправку"),
-        BotCommand(command="delete", description="Zapravkani o'chirish / Удалить заправку"),
-        BotCommand(command="pending", description="Tekshiruv kutayotganlar / Заявки на модерации"),
-        BotCommand(command="announce", description="E'lon qo'yish / Поставить объявление"),
-        BotCommand(command="announce_clear", description="E'lonni o'chirish / Снять объявление"),
-        BotCommand(command="tip_add", description="Maslahat qo'shish / Добавить совет"),
-        BotCommand(command="tip_list", description="Maslahatlar ro'yxati / Список советов"),
-        BotCommand(command="tip_del", description="Maslahatni o'chirish / Удалить совет"),
-        BotCommand(command="news_add", description="Yangilik qo'shish / Добавить новость"),
-        BotCommand(command="news_list", description="Yangiliklar ro'yxati / Список новостей"),
-        BotCommand(command="news_del", description="Yangilikni o'chirish / Удалить новость"),
+async def setup_bot_profile(bot: Bot) -> None:
+    """Описание, команды и кнопка «Карта» — каждый вызов отдельно, чтобы
+    сбой одного не мешал остальным и запуску бота."""
+    calls = [
+        bot.set_my_commands(_commands("uz", COMMANDS), scope=BotCommandScopeDefault()),
+        bot.set_my_commands(_commands("ru", COMMANDS), scope=BotCommandScopeDefault(), language_code="ru"),
+        bot.set_my_description(BOT_DESCRIPTION["uz"]),
+        bot.set_my_description(BOT_DESCRIPTION["ru"], language_code="ru"),
+        bot.set_my_short_description(BOT_SHORT_DESCRIPTION["uz"]),
+        bot.set_my_short_description(BOT_SHORT_DESCRIPTION["ru"], language_code="ru"),
+        bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text=MENU_BUTTON_TEXT, web_app=WebAppInfo(url=MAP_URL))),
     ]
     for admin_id in ADMIN_IDS:
-        await bot.set_my_commands(admin_commands, scope=BotCommandScopeChat(chat_id=admin_id))
+        all_uz = _commands("uz", COMMANDS) + _commands("uz", ADMIN_COMMANDS)
+        all_ru = _commands("ru", COMMANDS) + _commands("ru", ADMIN_COMMANDS)
+        calls.append(bot.set_my_commands(all_uz, scope=BotCommandScopeChat(chat_id=admin_id)))
+        calls.append(bot.set_my_commands(all_ru, scope=BotCommandScopeChat(chat_id=admin_id), language_code="ru"))
+    for call in calls:
+        try:
+            await call
+        except Exception:
+            logger.warning("bot profile setup call failed", exc_info=True)
+    try:
+        me = await bot.get_me()
+        INLINE_SHARE["enabled"] = bool(me.supports_inline_queries)
+        logger.info("bot @%s, inline mode: %s", me.username, INLINE_SHARE["enabled"])
+    except Exception:
+        logger.warning("get_me failed", exc_info=True)
 
-    await bot.delete_webhook(drop_pending_updates=True)
-    await dp.start_polling(bot)
+
+async def cleanup_loop() -> None:
+    while True:
+        await asyncio.sleep(24 * 3600)
+        try:
+            await db.fsm_cleanup()
+        except Exception:
+            logger.warning("fsm cleanup failed", exc_info=True)
+
+
+def build_dispatcher() -> Dispatcher:
+    dp = Dispatcher(storage=PostgresStorage())
+    for observer in (dp.message, dp.callback_query, dp.inline_query):
+        observer.outer_middleware(LanguageMiddleware())
+    dp.message.outer_middleware(ResetStateMiddleware())
+    dp.include_router(get_main_router())
+
+    @dp.errors()
+    async def on_error(event: ErrorEvent) -> bool:
+        logger.exception("update failed: %s", event.exception, exc_info=event.exception)
+        update = event.update
+        try:
+            if update.callback_query:
+                await update.callback_query.answer(t("error_generic", "uz"), show_alert=True)
+            elif update.message and update.message.chat.type == "private":
+                lang = "uz"
+                try:
+                    lang = await db.get_or_create_user_language(update.message.from_user.id)
+                except Exception:
+                    pass
+                await update.message.answer(t("error_generic", lang), reply_markup=main_menu(lang))
+        except Exception:
+            logger.warning("could not report error to user", exc_info=True)
+        return True
+
+    return dp
+
+
+async def run_bot(bot: Bot) -> None:
+    await init_db_with_retry()
+    await setup_bot_profile(bot)
+    dp = build_dispatcher()
+    asyncio.create_task(cleanup_loop())
+    await bot.delete_webhook(drop_pending_updates=False)
+    await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
 
 
 async def main() -> None:
-    logging.basicConfig(level=logging.INFO)
-    await asyncio.gather(run_web_server(), run_bot())
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    if not BOT_TOKEN:
+        raise RuntimeError("BOT_TOKEN не задан. Заполните .env по образцу .env.example")
+    bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    await run_web_server(bot)
+    await run_bot(bot)
 
 
 if __name__ == "__main__":

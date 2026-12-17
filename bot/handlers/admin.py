@@ -1,3 +1,4 @@
+import logging
 from html import escape as esc
 
 from aiogram import Bot, F, Router
@@ -20,6 +21,7 @@ from bot.database import (
     get_all_tips,
     get_or_create_user_language,
     get_pending_stations,
+    get_stats,
     get_station,
     reject_station,
     set_announcement,
@@ -33,11 +35,14 @@ from bot.keyboards import (
     admin_field_keyboard,
     admin_fuel_keyboard,
     admin_pending_keyboard,
+    admin_cancel_keyboard,
     admin_stations_keyboard,
     main_menu,
 )
+from bot.handlers.add_station import pending_map_link
 
 router = Router()
+logger = logging.getLogger(__name__)
 
 ALLOWED_TEXT_FIELDS = {"name", "address"}
 
@@ -140,14 +145,14 @@ async def choose_field(callback: CallbackQuery, state: FSMContext, lang: str) ->
         await state.update_data(station_id=station_id, field=field)
         await state.set_state(AdminEditForm.waiting_text)
         prompt_key = "admin_ask_name" if field == "name" else "admin_ask_address"
-        await callback.message.edit_text(t(prompt_key, lang))
+        await callback.message.edit_text(t(prompt_key, lang), reply_markup=admin_cancel_keyboard(lang))
         await callback.answer()
         return
 
     if field == "location":
         await state.update_data(station_id=station_id)
         await state.set_state(AdminEditForm.waiting_location)
-        await callback.message.edit_text(t("admin_ask_location", lang))
+        await callback.message.edit_text(t("admin_ask_location", lang), reply_markup=admin_cancel_keyboard(lang))
         await callback.answer()
         return
 
@@ -274,10 +279,19 @@ async def do_delete(callback: CallbackQuery, lang: str) -> None:
     await callback.answer()
 
 
-@router.callback_query(F.data == "admin_delete_cancel")
-async def cancel_delete(callback: CallbackQuery, lang: str) -> None:
+@router.callback_query(F.data == "adm_cancel")
+async def admin_cancel(callback: CallbackQuery, state: FSMContext, lang: str) -> None:
+    await state.clear()
     await callback.message.edit_text(t("cancelled", lang))
     await callback.answer()
+
+
+@router.message(Command("stats"))
+async def cmd_stats(message: Message, lang: str) -> None:
+    if not is_admin(message.from_user.id):
+        await message.answer(t("admin_not_allowed", lang))
+        return
+    await message.answer(t("admin_stats", lang, **await get_stats()))
 
 
 # Объявление в топбаре карты (см. #announce в bot/webapp_static/index.html,
@@ -292,7 +306,7 @@ async def cmd_announce(message: Message, state: FSMContext, lang: str) -> None:
 
     await state.clear()
     await state.set_state(AdminAnnounceForm.waiting_uz)
-    await message.answer(t("admin_announce_ask_uz", lang))
+    await message.answer(t("admin_announce_ask_uz", lang), reply_markup=admin_cancel_keyboard(lang))
 
 
 @router.message(AdminAnnounceForm.waiting_uz, F.text)
@@ -307,7 +321,7 @@ async def got_announce_uz(message: Message, state: FSMContext, lang: str) -> Non
 
     await state.update_data(announce_uz=value)
     await state.set_state(AdminAnnounceForm.waiting_ru)
-    await message.answer(t("admin_announce_ask_ru", lang))
+    await message.answer(t("admin_announce_ask_ru", lang), reply_markup=admin_cancel_keyboard(lang))
 
 
 @router.message(AdminAnnounceForm.waiting_ru, F.text)
@@ -348,7 +362,7 @@ async def cmd_tip_add(message: Message, state: FSMContext, lang: str) -> None:
 
     await state.clear()
     await state.set_state(AdminTipForm.waiting_ru)
-    await message.answer(t("admin_tip_ask_ru", lang))
+    await message.answer(t("admin_tip_ask_ru", lang), reply_markup=admin_cancel_keyboard(lang))
 
 
 @router.message(AdminTipForm.waiting_ru, F.text)
@@ -363,7 +377,7 @@ async def got_tip_ru(message: Message, state: FSMContext, lang: str) -> None:
 
     await state.update_data(tip_ru=value)
     await state.set_state(AdminTipForm.waiting_uz)
-    await message.answer(t("admin_tip_ask_uz", lang))
+    await message.answer(t("admin_tip_ask_uz", lang), reply_markup=admin_cancel_keyboard(lang))
 
 
 @router.message(AdminTipForm.waiting_uz, F.text)
@@ -423,7 +437,7 @@ async def cmd_news_add(message: Message, state: FSMContext, lang: str) -> None:
 
     await state.clear()
     await state.set_state(AdminNewsForm.waiting_ru)
-    await message.answer(t("admin_news_ask_ru", lang))
+    await message.answer(t("admin_news_ask_ru", lang), reply_markup=admin_cancel_keyboard(lang))
 
 
 @router.message(AdminNewsForm.waiting_ru, F.text)
@@ -438,7 +452,7 @@ async def got_news_ru(message: Message, state: FSMContext, lang: str) -> None:
 
     await state.update_data(news_ru=value)
     await state.set_state(AdminNewsForm.waiting_uz)
-    await message.answer(t("admin_news_ask_uz", lang))
+    await message.answer(t("admin_news_ask_uz", lang), reply_markup=admin_cancel_keyboard(lang))
 
 
 @router.message(AdminNewsForm.waiting_uz, F.text)
@@ -511,7 +525,10 @@ async def cmd_pending(message: Message, lang: str) -> None:
                 fuel=FUEL_LABELS[station.fuel_type][lang],
                 lat=round(station.latitude, 5),
                 lng=round(station.longitude, 5),
+                link=pending_map_link(station.latitude, station.longitude),
+                dup="",
             ),
+            disable_web_page_preview=True,
             reply_markup=admin_pending_keyboard(station.id, lang),
         )
 
@@ -538,7 +555,7 @@ async def pending_approve(callback: CallbackQuery, lang: str, bot: Bot) -> None:
                 t("station_approved_notice", user_lang, name=esc(station.name)),
             )
         except Exception:
-            pass
+            logger.warning("could not notify submitter %s", station.submitted_by, exc_info=True)
 
 
 @router.callback_query(F.data.startswith("pending_no:"))
@@ -563,4 +580,4 @@ async def pending_reject(callback: CallbackQuery, lang: str, bot: Bot) -> None:
                 t("station_rejected_notice", user_lang, name=esc(station.name)),
             )
         except Exception:
-            pass
+            logger.warning("could not notify submitter %s", station.submitted_by, exc_info=True)

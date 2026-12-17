@@ -1,176 +1,136 @@
-import datetime
-
-from html import escape as esc
+"""⛽ Zapravkalar: топливо → заправка → карточка. «Назад» на каждом шаге."""
 
 from aiogram import F, Router
-from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
-from bot.database import (
-    Station,
-    get_all_stations,
-    get_station,
-    get_user_favorite_ids,
-    record_views,
-)
-from bot.geo import maps_route_link
-from bot.i18n import (
-    BOT_USERNAME,
-    CONFIRMED_BADGE,
-    FUEL_LABELS,
-    QUEUE_LABELS,
-    STATUS_LABELS,
-    STATUS_NO_DATA,
-    is_button,
-    t,
-)
+from bot.cards import share_text, station_card
+from bot.config import FUEL_GROUPS, FUEL_TYPES
+from bot.database import get_all_stations, get_station, get_user_favorite_ids, record_views, toggle_favorite
+from bot.i18n import FUEL_LABELS, btn, is_button, t
 from bot.keyboards import (
     benzin_grade_keyboard,
     fuel_group_keyboard,
     main_menu,
-    station_actions_keyboard,
-    stations_by_fuel_keyboard,
+    station_card_keyboard,
+    stations_list_keyboard,
 )
 
 router = Router()
 
 
-def _age_text(station: Station, lang: str) -> str:
-    if not station.status_updated_at:
-        return ""
-    updated = datetime.datetime.fromisoformat(station.status_updated_at)
-    minutes = int((datetime.datetime.utcnow() - updated).total_seconds() // 60)
-    if minutes < 1:
-        return t("updated_just_now", lang)
-    if minutes < 60:
-        return t("updated_minutes_ago", lang, n=minutes)
-    hours = minutes // 60
-    return t("updated_hours_ago", lang, n=hours)
-
-
-def _format_price(price: float) -> str:
-    # Minglik ajratuvchisi — nuqta ("10.700"), probel emas: mahalliy
-    # foydalanuvchilar uchun odatiy va tanish ko'rinish.
-    return f"{price:,.0f}".replace(",", ".")
-
-
-def _status_label(station: Station, lang: str) -> str:
-    if station.is_stale() or station.status == "unknown":
-        return STATUS_NO_DATA[lang]
-    return STATUS_LABELS.get(station.status, {}).get(lang, STATUS_NO_DATA[lang])
-
-
-def format_station_line(station: Station, lang: str) -> str:
-    status_label = _status_label(station, lang)
-
-    line = f"⛽ <b>{esc(station.name)}</b>"
-    if station.address:
-        link = maps_route_link(station.latitude, station.longitude)
-        line += f'\n   <a href="{link}">📍 {esc(station.address)}</a>'
-
-    status_line = f"   <b>{status_label}</b>"
-    if station.is_confirmed():
-        status_line += f" {CONFIRMED_BADGE[lang]}"
-    age = _age_text(station, lang)
-    if age and not station.is_stale():
-        status_line += f" · 🕒 {age}"
-    line += f"\n{status_line}"
-
-    if station.queue_size and not station.is_stale():
-        line += t("queue_line", lang, queue=QUEUE_LABELS[station.queue_size][lang])
-    if station.price and not station.is_stale():
-        line += t("price_line", lang, price=_format_price(station.price))
-
-    return line
-
-
-def build_share_text(station: Station, lang: str) -> str:
-    status_label = _status_label(station, lang)
-    queue = (
-        t("queue_line", lang, queue=QUEUE_LABELS[station.queue_size][lang])
-        if station.queue_size and not station.is_stale()
-        else ""
-    )
-    price = (
-        t("price_line", lang, price=_format_price(station.price))
-        if station.price and not station.is_stale()
-        else ""
-    )
-    age = _age_text(station, lang)
-    age_text = f" · 🕒 {age}" if age and not station.is_stale() else ""
-    return t(
-        "share_text",
-        lang,
-        fuel=FUEL_LABELS[station.fuel_type][lang],
-        name=esc(station.name),
-        status=status_label,
-        queue=queue,
-        price=price,
-        age=age_text,
-        cta=t("share_cta", lang),
-        bot_username=BOT_USERNAME,
-    )
+def parse_int(value: str) -> int | None:
+    return int(value) if value.isdigit() else None
 
 
 @router.message(F.text.func(lambda text: is_button("status", text)))
-async def show_status(message: Message, state: FSMContext, lang: str) -> None:
-    await state.clear()
-    stations = await get_all_stations()
-    if not stations:
+async def show_status(message: Message, lang: str) -> None:
+    if not await get_all_stations():
         await message.answer(t("status_empty", lang), reply_markup=main_menu(lang))
         return
-    await message.answer(
-        t("status_choose_fuel", lang),
-        reply_markup=fuel_group_keyboard("status_group", lang),
-    )
+    await message.answer(t("status_choose_fuel", lang), reply_markup=fuel_group_keyboard("st", lang))
 
 
-@router.callback_query(F.data.startswith("status_group:"))
-async def status_pick_group(callback: CallbackQuery, lang: str) -> None:
-    group = callback.data.split(":")[1]
-    if group == "benzin":
-        await callback.message.edit_text(
-            t("choose_benzin_grade", lang),
-            reply_markup=benzin_grade_keyboard("status_fuel", lang),
-        )
+@router.callback_query(F.data == "grpback:st")
+async def back_to_groups(callback: CallbackQuery, lang: str) -> None:
+    await callback.message.edit_text(t("status_choose_fuel", lang), reply_markup=fuel_group_keyboard("st", lang))
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("grp:st:"))
+async def pick_group(callback: CallbackQuery, lang: str) -> None:
+    group = callback.data.split(":")[2]
+    if group not in FUEL_GROUPS:
         await callback.answer()
         return
-    await _show_station_list(callback, lang, fuel_type=group)
+    if group == "benzin":
+        await callback.message.edit_text(t("choose_benzin_grade", lang), reply_markup=benzin_grade_keyboard("st", lang))
+        await callback.answer()
+        return
+    await show_list(callback, lang, group)
 
 
-@router.callback_query(F.data.startswith("status_fuel:"))
-async def status_pick_grade(callback: CallbackQuery, lang: str) -> None:
-    fuel_type = callback.data.split(":")[1]
-    await _show_station_list(callback, lang, fuel_type=fuel_type)
+@router.callback_query(F.data.startswith("fuel:st:"))
+async def pick_grade(callback: CallbackQuery, lang: str) -> None:
+    await show_list(callback, lang, callback.data.split(":")[2])
 
 
-async def _show_station_list(callback: CallbackQuery, lang: str, fuel_type: str) -> None:
+@router.callback_query(F.data.startswith("stl:"))
+async def back_to_list(callback: CallbackQuery, lang: str) -> None:
+    await show_list(callback, lang, callback.data.split(":")[1])
+
+
+async def show_list(callback: CallbackQuery, lang: str, fuel_type: str) -> None:
+    if fuel_type not in FUEL_TYPES:
+        await callback.answer()
+        return
     stations = [s for s in await get_all_stations() if s.fuel_type == fuel_type]
+    back = "grp:st:benzin" if fuel_type in ("ai92", "ai95") else "grpback:st"
+    fuel = FUEL_LABELS[fuel_type][lang]
     if not stations:
         await callback.message.edit_text(
-            t("status_empty_fuel", lang, fuel=FUEL_LABELS[fuel_type][lang])
+            t("status_empty_fuel", lang, fuel=fuel),
+            reply_markup=stations_list_keyboard([], "card", back, lang),
         )
-        await callback.answer()
+    else:
+        await callback.message.edit_text(
+            t("status_choose_station", lang, fuel=fuel),
+            reply_markup=stations_list_keyboard(stations, "card", back, lang),
+        )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("card:"))
+async def open_card(callback: CallbackQuery, lang: str) -> None:
+    station_id = parse_int(callback.data.split(":")[1])
+    station = await get_station(station_id) if station_id else None
+    if not station or not station.is_approved:
+        await callback.answer(t("station_not_found", lang), show_alert=True)
         return
+    await record_views([station.id])
+    fav_ids = await get_user_favorite_ids(callback.from_user.id)
     await callback.message.edit_text(
-        t("status_choose_station", lang, fuel=FUEL_LABELS[fuel_type][lang]),
-        reply_markup=stations_by_fuel_keyboard(stations, fuel_type, lang, "status_pick"),
+        station_card(station, lang),
+        reply_markup=station_card_keyboard(station, lang, station.id in fav_ids, back=f"stl:{station.fuel_type}"),
+        disable_web_page_preview=True,
     )
     await callback.answer()
 
 
-@router.callback_query(F.data.startswith("status_pick:"))
-async def status_open_card(callback: CallbackQuery, lang: str) -> None:
-    station_id = int(callback.data.split(":")[1])
-    station = await get_station(station_id)
+def _swap_fav_button(markup: InlineKeyboardMarkup | None, station_id: int, now_fav: bool, lang: str):
+    if not markup:
+        return None
+    rows = []
+    for row in markup.inline_keyboard:
+        new_row = []
+        for b in row:
+            if b.callback_data == f"fav:{station_id}":
+                b = b.model_copy(update={"text": btn("fav_remove" if now_fav else "fav_add", lang)})
+            new_row.append(b)
+        rows.append(new_row)
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@router.callback_query(F.data.startswith("fav:"))
+async def toggle_fav(callback: CallbackQuery, lang: str) -> None:
+    station_id = parse_int(callback.data.split(":")[1])
+    station = await get_station(station_id) if station_id else None
     if not station:
         await callback.answer(t("station_not_found", lang), show_alert=True)
         return
+    now_fav = await toggle_favorite(callback.from_user.id, station.id)
+    markup = _swap_fav_button(callback.message.reply_markup, station.id, now_fav, lang)
+    if markup:
+        await callback.message.edit_reply_markup(reply_markup=markup)
+    await callback.answer(t("favorite_added" if now_fav else "favorite_removed", lang))
 
-    await record_views([station_id])
-    fav_ids = await get_user_favorite_ids(callback.from_user.id)
-    await callback.message.edit_text(
-        format_station_line(station, lang),
-        reply_markup=station_actions_keyboard(station, lang, station.id in fav_ids),
-    )
+
+@router.callback_query(F.data.startswith("share:"))
+async def share_station(callback: CallbackQuery, lang: str) -> None:
+    station_id = parse_int(callback.data.split(":")[1])
+    station = await get_station(station_id) if station_id else None
+    if not station:
+        await callback.answer(t("station_not_found", lang), show_alert=True)
+        return
+    await callback.message.answer(t("share_ready", lang))
+    await callback.message.answer(share_text(station, lang), disable_web_page_preview=True)
     await callback.answer()

@@ -2,97 +2,121 @@
 Слой доступа к данным. Хранилище — Postgres (Supabase, бесплатный тариф),
 через пул соединений asyncpg.
 
-Раньше здесь был SQLite (aiosqlite) с файлом на локальном диске — но диск
-бесплатного Render-сервиса временный и стирается при каждом деплое/
-перезапуске контейнера, то есть все отметки статусов и избранное пропадали.
-Postgres живёт отдельно от контейнера бота и переживает любой деплой.
+Все изменения схемы — только добавляющие (CREATE ... IF NOT EXISTS,
+ADD COLUMN IF NOT EXISTS): существующие строки и данные не трогаются.
 
-ssl="require" в create_pool обязателен: без явного указания asyncpg на
-этой связке (Windows + пулер Supabase) падает с ConnectionRefusedError
-ещё до начала TLS-рукопожатия — тот же сетевой путь при явном ssl="require"
-подключается без проблем.
+ssl="require" по умолчанию (Supabase). Для локальной проверки без TLS
+можно задать DATABASE_SSL=disable.
 """
 
 from __future__ import annotations
 
 import datetime
+import json
+import os
 from dataclasses import dataclass
 
 import asyncpg
 
-from bot.config import DATABASE_URL, STATUS_STALE_MINUTES
+from bot.config import (
+    DUPLICATE_RADIUS_M,
+    NOTIFY_COOLDOWN_MIN,
+    ONSITE_PROTECT_MIN,
+    SAME_STATION_COOLDOWN_MIN,
+    STATUS_STALE_MINUTES,
+    USER_MARKS_PER_HOUR,
+    DATABASE_URL,
+)
+from bot.geo import haversine_km
 from bot.i18n import DEFAULT_LANG
 
 _pool: asyncpg.Pool | None = None
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS stations (
-    id SERIAL PRIMARY KEY,
-    name TEXT NOT NULL,
-    fuel_type TEXT NOT NULL CHECK (fuel_type IN ('metan', 'propan', 'ai92', 'ai95')),
-    address TEXT,
-    latitude DOUBLE PRECISION NOT NULL,
-    longitude DOUBLE PRECISION NOT NULL,
-    is_placeholder INTEGER NOT NULL DEFAULT 0,
-    status TEXT NOT NULL DEFAULT 'unknown',
-    status_updated_at TEXT,
-    status_updated_by BIGINT,
-    views_since_update INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT now()::text
-);
+SCHEMA = [
+    """
+    CREATE TABLE IF NOT EXISTS stations (
+        id SERIAL PRIMARY KEY,
+        name TEXT NOT NULL,
+        fuel_type TEXT NOT NULL CHECK (fuel_type IN ('metan', 'propan', 'ai92', 'ai95')),
+        address TEXT,
+        latitude DOUBLE PRECISION NOT NULL,
+        longitude DOUBLE PRECISION NOT NULL,
+        is_placeholder INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'unknown',
+        status_updated_at TEXT,
+        status_updated_by BIGINT,
+        views_since_update INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT now()::text
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS users (
+        user_id BIGINT PRIMARY KEY,
+        language TEXT NOT NULL DEFAULT 'uz',
+        marks_count INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT now()::text
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS favorites (
+        user_id BIGINT NOT NULL,
+        station_id INTEGER NOT NULL,
+        created_at TEXT NOT NULL DEFAULT now()::text,
+        PRIMARY KEY (user_id, station_id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS app_settings (
+        id INTEGER PRIMARY KEY DEFAULT 1,
+        announce_uz TEXT NOT NULL DEFAULT '',
+        announce_ru TEXT NOT NULL DEFAULT '',
+        updated_at TEXT
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS tips (
+        id SERIAL PRIMARY KEY,
+        tip_uz TEXT NOT NULL,
+        tip_ru TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT now()::text
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS news_items (
+        id SERIAL PRIMARY KEY,
+        news_uz TEXT NOT NULL,
+        news_ru TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT now()::text
+    )
+    """,
+    # Журнал всех принятых отметок — основа защиты от спама (лимиты по
+    # времени) и статистики /stats. Ничего из старых таблиц не меняет.
+    """
+    CREATE TABLE IF NOT EXISTS marks (
+        id BIGSERIAL PRIMARY KEY,
+        station_id INTEGER NOT NULL,
+        user_id BIGINT NOT NULL,
+        status TEXT NOT NULL,
+        near INTEGER NOT NULL DEFAULT 0,
+        distance_m INTEGER,
+        source TEXT NOT NULL DEFAULT 'bot',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS marks_user_time ON marks (user_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS marks_station_time ON marks (station_id, created_at)",
+    # Шаги диалога (FSM) — раньше жили только в памяти и терялись при
+    # каждом перезапуске Render (водитель вводил цену — бот молчал).
+    """
+    CREATE TABLE IF NOT EXISTS fsm_state (
+        key TEXT PRIMARY KEY,
+        state TEXT,
+        data JSONB NOT NULL DEFAULT '{}'::jsonb,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+    """,
+]
 
-CREATE TABLE IF NOT EXISTS users (
-    user_id BIGINT PRIMARY KEY,
-    language TEXT NOT NULL DEFAULT 'uz',
-    marks_count INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT now()::text
-);
-
-CREATE TABLE IF NOT EXISTS favorites (
-    user_id BIGINT NOT NULL,
-    station_id INTEGER NOT NULL,
-    created_at TEXT NOT NULL DEFAULT now()::text,
-    PRIMARY KEY (user_id, station_id)
-);
-
--- Единственная строка (id=1) с объявлением в топбаре карты — пока один
--- простой слот (см. get_announcement/set_announcement), без истории и
--- расписания: админ меняет текст командой /announce, когда нужно.
-CREATE TABLE IF NOT EXISTS app_settings (
-    id INTEGER PRIMARY KEY DEFAULT 1,
-    announce_uz TEXT NOT NULL DEFAULT '',
-    announce_ru TEXT NOT NULL DEFAULT '',
-    updated_at TEXT
-);
-
--- Пул коротких советов для рамки в правой (погодной) колонке топбара —
--- несколько штук в день, ротация по времени считается на фронте
--- (см. renderTip() в map.js), здесь только сам список uz/ru-пар.
--- Админ управляет списком командами /tip_add, /tip_list, /tip_del —
--- без правки кода и редеплоя.
-CREATE TABLE IF NOT EXISTS tips (
-    id SERIAL PRIMARY KEY,
-    tip_uz TEXT NOT NULL,
-    tip_ru TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT now()::text
-);
-
--- Пул новостей/уведомлений по стране для левой колонки топбара (там же,
--- где лого/слоган или разовое /announce) — та же механика ротации по
--- времени, что и у tips (см. renderAnnounce() в map.js). Админ управляет
--- командами /news_add, /news_list, /news_del.
-CREATE TABLE IF NOT EXISTS news_items (
-    id SERIAL PRIMARY KEY,
-    news_uz TEXT NOT NULL,
-    news_ru TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT now()::text
-);
-"""
-
-# Стартовый набор советов по экономии топлива — чтобы блок не был пустым
-# сразу после деплоя. Добавляются один раз, если таблица tips пуста (см.
-# seed_tips_if_empty) — админ может дополнять/удалять через /tip_add и
-# /tip_del, этот список не перезатирается при следующих деплоях.
 SEED_TIPS = [
     {
         "ru": "Держите шины накачанными по норме — это снижает расход топлива до 3%.",
@@ -128,10 +152,6 @@ SEED_TIPS = [
     },
 ]
 
-# Стартовый набор новостей для левой колонки топбара — два нейтральных,
-# не привязанных к дате пункта, чтобы пул не был пустым сразу после
-# деплоя. Админ заменяет их реальными новостями из официальных каналов
-# через /news_add/ /news_del, этот список не перезатирается повторно.
 SEED_NEWS = [
     {
         "ru": "Следите за актуальными новостями о дорогах и топливе в официальных каналах ГУБДД и Минтранса Узбекистана.",
@@ -143,29 +163,20 @@ SEED_NEWS = [
     },
 ]
 
-# Колонки, добавленные в stations/users после первого релиза. Добавляются
-# через ALTER TABLE ... ADD COLUMN IF NOT EXISTS при старте — так не теряем
-# данные уже развёрнутой базы при обновлении кода.
 STATION_NEW_COLUMNS = {
     "status_confirmed_at": "TEXT",
     "status_confirmed_by": "BIGINT",
     "queue_size": "TEXT",
     "price": "DOUBLE PRECISION",
-    # Модерация новых станций от обычных юзеров (см. add_station.py) — по
-    # умолчанию 1, чтобы уже существующие строки (сид-данные и всё, что
-    # было добавлено ДО этой колонки) остались видны как есть, без скрытого
-    # разового "исчезновения" половины карты после деплоя. Новые заявки от
-    # юзеров add_station() вставляет явно с is_approved=0.
     "is_approved": "INTEGER NOT NULL DEFAULT 1",
     "submitted_by": "BIGINT",
+    # 1 — последний статус отмечен водителем, который был рядом (≤500 м).
+    "status_near": "INTEGER NOT NULL DEFAULT 0",
+    # Цена живёт дольше статуса, поэтому у неё своё время обновления.
+    "price_updated_at": "TEXT",
+    "queue_updated_at": "TEXT",
 }
 
-# Расширение новостной карточки до настоящей карусели (источник/ссылка/
-# категория/время публикации) — добавлено позже исходной news_items, тем же
-# идемпотентным паттерном ALTER TABLE ... ADD COLUMN IF NOT EXISTS, что и
-# STATION_NEW_COLUMNS/USER_NEW_COLUMNS выше. category — одна из "fuel"/
-# "country"/"city" (см. CATEGORY_ICON в map.js), по умолчанию "country",
-# чтобы уже существующие (старые) записи не остались без иконки.
 NEWS_NEW_COLUMNS = {
     "source": "TEXT",
     "url": "TEXT",
@@ -175,29 +186,20 @@ NEWS_NEW_COLUMNS = {
 
 USER_NEW_COLUMNS = {
     "seen_queue_tip": "INTEGER NOT NULL DEFAULT 0",
-    # Настройки уведомлений (см. 🔔 "Уведомления" в "Ещё") — каждая НЕЗАВИСИМО
-    # включается/выключается пользователем для его избранных заправок.
-    # notify_available по умолчанию ВКЛЮЧЕНА (1) — это уже бывшее поведение
-    # _notify_favorites, оставляем его как есть для всех существующих
-    # пользователей. Остальные три — новые типы событий, по умолчанию
-    # выключены (0), чтобы не начать спамить никого без явного согласия.
     "notify_available": "INTEGER NOT NULL DEFAULT 1",
     "notify_closed": "INTEGER NOT NULL DEFAULT 0",
     "notify_queue": "INTEGER NOT NULL DEFAULT 0",
     "notify_price": "INTEGER NOT NULL DEFAULT 0",
+    # 1 — водитель сам выбрал язык (при первом /start спрашиваем кнопками).
+    "lang_chosen": "INTEGER NOT NULL DEFAULT 0",
+    # Ф10: подписка "топливо появилось" по виду топлива на ВСЕХ заправках,
+    # через запятую: "metan,ai92". Пусто — не подписан.
+    "notify_fuel": "TEXT NOT NULL DEFAULT ''",
+    "last_active_at": "TEXT",
 }
 
-# Фиксированный набор колонок-настроек уведомлений — используется и как
-# "белый список" допустимых значений `field` при подстановке имени колонки
-# в SQL (toggle_notification_setting/get_favorite_user_ids_with_setting),
-# и как единый источник правды о том, какие типы уведомлений вообще есть.
 NOTIFY_FIELDS = ("notify_available", "notify_closed", "notify_queue", "notify_price")
 
-# Список допустимых fuel_type расширился (добавлен 'ai95' — АИ-95, отдельно
-# от АИ-92). У уже развёрнутой базы CHECK-constraint из SCHEMA выше не
-# применяется повторно (CREATE TABLE IF NOT EXISTS её не трогает), поэтому
-# пересоздаём её явно при каждом старте. DROP IF EXISTS + ADD — идемпотентно
-# и не трогает ни одну существующую строку/значение.
 FUEL_TYPE_CHECK_MIGRATION = (
     "ALTER TABLE stations DROP CONSTRAINT IF EXISTS stations_fuel_type_check",
     "ALTER TABLE stations ADD CONSTRAINT stations_fuel_type_check "
@@ -205,11 +207,44 @@ FUEL_TYPE_CHECK_MIGRATION = (
 )
 
 
+def utcnow() -> datetime.datetime:
+    """Наивное UTC-время — в таком виде (isoformat) хранятся все TEXT-метки
+    времени в stations, менять формат старых данных не нужно."""
+    return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+
+
+def _minutes_since(iso: str | None) -> float | None:
+    if not iso:
+        return None
+    try:
+        ts = datetime.datetime.fromisoformat(iso)
+    except ValueError:
+        return None
+    if ts.tzinfo is not None:
+        ts = ts.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+    return (utcnow() - ts).total_seconds() / 60
+
+
 async def _get_pool() -> asyncpg.Pool:
     global _pool
     if _pool is None:
-        _pool = await asyncpg.create_pool(dsn=DATABASE_URL, ssl="require", min_size=1, max_size=5)
+        ssl_mode = os.getenv("DATABASE_SSL", "require")
+        _pool = await asyncpg.create_pool(
+            dsn=DATABASE_URL,
+            ssl=None if ssl_mode == "disable" else ssl_mode,
+            min_size=1,
+            max_size=5,
+            command_timeout=15,
+            timeout=20,
+        )
     return _pool
+
+
+async def close_pool() -> None:
+    global _pool
+    if _pool is not None:
+        await _pool.close()
+        _pool = None
 
 
 @dataclass
@@ -231,16 +266,44 @@ class Station:
     price: float | None
     is_approved: bool
     submitted_by: int | None
+    status_near: bool = False
+    price_updated_at: str | None = None
+    queue_updated_at: str | None = None
+
+    def status_age_minutes(self) -> float | None:
+        return _minutes_since(self.status_updated_at)
 
     def is_stale(self) -> bool:
-        if not self.status_updated_at:
-            return True
-        updated = datetime.datetime.fromisoformat(self.status_updated_at)
-        age = datetime.datetime.utcnow() - updated
-        return age > datetime.timedelta(minutes=STATUS_STALE_MINUTES)
+        age = self.status_age_minutes()
+        return age is None or age > STATUS_STALE_MINUTES
+
+    def effective_status(self) -> str:
+        """Статус с учётом свежести: устаревший или пустой — 'no_data'."""
+        if self.is_stale() or self.status == "unknown":
+            return "no_data"
+        return self.status
 
     def is_confirmed(self) -> bool:
         return bool(self.status_confirmed_at) and not self.is_stale()
+
+    def queue_fresh(self) -> str | None:
+        """Очередь показываем, только пока статус свежий."""
+        if not self.queue_size or self.is_stale():
+            return None
+        return self.queue_size
+
+    def price_age_days(self) -> float | None:
+        age = _minutes_since(self.price_updated_at or self.status_updated_at)
+        return None if age is None else age / 1440
+
+    def price_fresh(self) -> float | None:
+        """Цена меняется редко — показываем до 14 дней с её обновления."""
+        if not self.price:
+            return None
+        days = self.price_age_days()
+        if days is None or days > 14:
+            return None
+        return self.price
 
 
 def _row_to_station(row: asyncpg.Record) -> Station:
@@ -262,16 +325,17 @@ def _row_to_station(row: asyncpg.Record) -> Station:
         price=row["price"],
         is_approved=bool(row["is_approved"]),
         submitted_by=row["submitted_by"],
+        status_near=bool(row["status_near"]),
+        price_updated_at=row["price_updated_at"],
+        queue_updated_at=row["queue_updated_at"],
     )
 
 
 async def init_db() -> None:
     pool = await _get_pool()
     async with pool.acquire() as conn:
-        for statement in SCHEMA.strip().split(";\n\n"):
-            statement = statement.strip().rstrip(";")
-            if statement:
-                await conn.execute(statement)
+        for statement in SCHEMA:
+            await conn.execute(statement)
         for column, col_type in STATION_NEW_COLUMNS.items():
             await conn.execute(f"ALTER TABLE stations ADD COLUMN IF NOT EXISTS {column} {col_type}")
         for column, col_type in USER_NEW_COLUMNS.items():
@@ -282,6 +346,14 @@ async def init_db() -> None:
             await conn.execute(statement)
     await seed_tips_if_empty()
     await seed_news_if_empty()
+
+
+async def ping() -> bool:
+    try:
+        pool = await _get_pool()
+        return await pool.fetchval("SELECT 1") == 1
+    except Exception:
+        return False
 
 
 async def seed_if_empty(seed_rows: list[dict]) -> None:
@@ -304,22 +376,19 @@ async def seed_if_empty(seed_rows: list[dict]) -> None:
         )
 
 
+# ---------------------------------------------------------------- stations
+
+
 async def get_all_stations() -> list[Station]:
-    """Только одобренные станции — то, что видят карта/боты и флоу выбора
-    станции. Заявки, ждущие модерации (is_approved=0), сюда не попадают —
-    см. get_pending_stations()/approve_station()/reject_station()."""
+    """Только одобренные станции — то, что видят карта и бот."""
     pool = await _get_pool()
-    rows = await pool.fetch(
-        "SELECT * FROM stations WHERE is_approved = 1 ORDER BY fuel_type, name"
-    )
+    rows = await pool.fetch("SELECT * FROM stations WHERE is_approved = 1 ORDER BY fuel_type, name")
     return [_row_to_station(r) for r in rows]
 
 
 async def get_pending_stations() -> list[Station]:
     pool = await _get_pool()
-    rows = await pool.fetch(
-        "SELECT * FROM stations WHERE is_approved = 0 ORDER BY id"
-    )
+    rows = await pool.fetch("SELECT * FROM stations WHERE is_approved = 0 ORDER BY id")
     return [_row_to_station(r) for r in rows]
 
 
@@ -333,9 +402,7 @@ async def approve_station(station_id: int) -> bool:
 
 async def reject_station(station_id: int) -> bool:
     pool = await _get_pool()
-    result = await pool.execute(
-        "DELETE FROM stations WHERE id = $1 AND is_approved = 0", station_id
-    )
+    result = await pool.execute("DELETE FROM stations WHERE id = $1 AND is_approved = 0", station_id)
     return result != "DELETE 0"
 
 
@@ -355,80 +422,241 @@ async def record_views(station_ids: list[int]) -> None:
     )
 
 
-async def update_station_status(
-    station_id: int,
-    status: str,
-    user_id: int,
-    queue_size: str | None = None,
-    price: float | None = None,
-) -> tuple[int, bool]:
-    """Обновляет статус заправки и счётчик отметок пользователя.
+@dataclass
+class MarkResult:
+    """Итог попытки отметить статус.
 
-    Если тот же статус в течение часа подтверждает ДРУГОЙ пользователь, это
-    считается не новой отметкой, а "подтверждением" — status_updated_at (и
-    поэтому возраст отметки "обновлено N назад") не трогаем, только ставим
-    status_confirmed_at/by, чтобы показать бейдж доверия. Очередь/цену
-    обновляем в любом случае, если их передали.
-
-    Возвращает (views_since_update ДО сброса, is_confirmation) — число
-    просмотров нужно для сообщения "отдачи" автору предыдущей отметки.
+    outcome:
+      saved      — новый статус сохранён;
+      confirmed  — тот же статус подтвердил другой водитель;
+      corrected  — водитель исправил свою же отметку (в окне cooldown);
+      duplicate  — тот же водитель повторил тот же статус — ничего не меняем;
+      rate_limited — слишком много отметок за час;
+      protected  — отметка не с места не может перебить свежую отметку
+                   другого водителя, сделанную на месте;
+      not_found  — заправки нет (удалена или не одобрена).
     """
-    now = datetime.datetime.utcnow().isoformat()
+
+    outcome: str
+    station: Station | None = None
+    old_effective_status: str = "no_data"
+    old_queue: str | None = None
+    protect_minutes: int = 0
+    marks_count: int = 0
+
+    @property
+    def accepted(self) -> bool:
+        return self.outcome in ("saved", "confirmed", "corrected")
+
+
+async def apply_mark(
+    station_id: int,
+    user_id: int,
+    status: str,
+    *,
+    near: bool,
+    distance_m: int | None = None,
+    source: str = "bot",
+) -> MarkResult:
     pool = await _get_pool()
     async with pool.acquire() as conn:
         async with conn.transaction():
             row = await conn.fetchrow(
-                "SELECT status, status_updated_at, status_updated_by, views_since_update "
-                "FROM stations WHERE id = $1",
-                station_id,
+                "SELECT * FROM stations WHERE id = $1 AND is_approved = 1 FOR UPDATE", station_id
             )
-            previous_views = row["views_since_update"] if row else 0
+            if not row:
+                return MarkResult("not_found")
+            station = _row_to_station(row)
+            old_eff = station.effective_status()
+            result = MarkResult("saved", station, old_eff, station.queue_fresh())
+            now = utcnow().isoformat()
 
-            is_confirmation = False
-            if row and row["status"] == status and row["status_updated_by"] is not None:
-                if row["status_updated_by"] != user_id and row["status_updated_at"]:
-                    age = datetime.datetime.utcnow() - datetime.datetime.fromisoformat(
-                        row["status_updated_at"]
-                    )
-                    is_confirmation = age <= datetime.timedelta(hours=1)
+            last = await conn.fetchrow(
+                """
+                SELECT id, status, created_at FROM marks
+                WHERE user_id = $1 AND station_id = $2
+                  AND created_at > now() - make_interval(mins => $3)
+                ORDER BY created_at DESC LIMIT 1
+                """,
+                user_id,
+                station_id,
+                SAME_STATION_COOLDOWN_MIN,
+            )
+            if last is not None:
+                if last["status"] == status:
+                    result.outcome = "duplicate"
+                    return result
+                # Исправление своей же недавней отметки: меняем статус, но
+                # не считаем это новой отметкой (не растёт счётчик).
+                await conn.execute(
+                    """
+                    UPDATE stations SET status = $1, status_updated_at = $2, status_updated_by = $3,
+                        status_near = $4, status_confirmed_at = NULL, status_confirmed_by = NULL,
+                        queue_size = NULL, queue_updated_at = NULL
+                    WHERE id = $5
+                    """,
+                    status, now, user_id, int(near), station_id,
+                )
+                await conn.execute(
+                    "UPDATE marks SET status = $1, near = GREATEST(near, $2) WHERE id = $3",
+                    status, int(near), last["id"],
+                )
+                result.outcome = "corrected"
+                result.marks_count = await conn.fetchval(
+                    "SELECT marks_count FROM users WHERE user_id = $1", user_id
+                ) or 0
+                return result
 
+            recent = await conn.fetchval(
+                "SELECT COUNT(*) FROM marks WHERE user_id = $1 AND created_at > now() - interval '1 hour'",
+                user_id,
+            )
+            if recent >= USER_MARKS_PER_HOUR:
+                result.outcome = "rate_limited"
+                return result
+
+            age = station.status_age_minutes()
+            if (
+                not near
+                and station.status_near
+                and station.status_updated_by not in (None, user_id)
+                and status != station.status
+                and age is not None
+                and age < ONSITE_PROTECT_MIN
+            ):
+                result.outcome = "protected"
+                result.protect_minutes = max(1, int(age))
+                return result
+
+            is_confirmation = (
+                station.status == status
+                and station.status_updated_by not in (None, user_id)
+                and age is not None
+                and age <= 60
+            )
             if is_confirmation:
                 await conn.execute(
                     """
-                    UPDATE stations
-                    SET status_confirmed_at = $1, status_confirmed_by = $2, queue_size = $3, price = $4
-                    WHERE id = $5
+                    UPDATE stations SET status_confirmed_at = $1, status_confirmed_by = $2,
+                        status_near = GREATEST(status_near, $3)
+                    WHERE id = $4
                     """,
-                    now,
-                    user_id,
-                    queue_size,
-                    price,
-                    station_id,
+                    now, user_id, int(near), station_id,
                 )
+                result.outcome = "confirmed"
             else:
                 await conn.execute(
                     """
                     UPDATE stations
                     SET status = $1, status_updated_at = $2, status_updated_by = $3,
-                        status_confirmed_at = NULL, status_confirmed_by = NULL,
-                        views_since_update = 0, queue_size = $4, price = $5
-                    WHERE id = $6
+                        status_near = $4, status_confirmed_at = NULL, status_confirmed_by = NULL,
+                        views_since_update = 0, queue_size = NULL, queue_updated_at = NULL
+                    WHERE id = $5
                     """,
-                    status,
-                    now,
-                    user_id,
-                    queue_size,
-                    price,
-                    station_id,
+                    status, now, user_id, int(near), station_id,
                 )
+
             await conn.execute(
+                """
+                INSERT INTO marks (station_id, user_id, status, near, distance_m, source)
+                VALUES ($1, $2, $3, $4, $5, $6)
+                """,
+                station_id, user_id, status, int(near), distance_m, source,
+            )
+            result.marks_count = await conn.fetchval(
                 """
                 INSERT INTO users (user_id, marks_count) VALUES ($1, 1)
                 ON CONFLICT (user_id) DO UPDATE SET marks_count = users.marks_count + 1
+                RETURNING marks_count
                 """,
                 user_id,
             )
-            return previous_views, is_confirmation
+            return result
+
+
+async def _has_recent_mark(conn, user_id: int, station_id: int, minutes: int = 30) -> bool:
+    return bool(
+        await conn.fetchval(
+            """
+            SELECT 1 FROM marks WHERE user_id = $1 AND station_id = $2
+              AND created_at > now() - make_interval(mins => $3) LIMIT 1
+            """,
+            user_id,
+            station_id,
+            minutes,
+        )
+    )
+
+
+async def set_station_queue(station_id: int, user_id: int, queue: str) -> tuple[bool, str | None]:
+    """Очередь можно указать только сразу после своей отметки (30 мин).
+    Возвращает (успех, старая очередь)."""
+    pool = await _get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            if not await _has_recent_mark(conn, user_id, station_id):
+                return False, None
+            row = await conn.fetchrow(
+                "SELECT * FROM stations WHERE id = $1 FOR UPDATE", station_id
+            )
+            if not row:
+                return False, None
+            old = _row_to_station(row).queue_fresh()
+            await conn.execute(
+                "UPDATE stations SET queue_size = $1, queue_updated_at = $2 WHERE id = $3",
+                queue, utcnow().isoformat(), station_id,
+            )
+            return True, old
+
+
+async def set_station_price(station_id: int, user_id: int, price: float) -> tuple[bool, float | None]:
+    """Цену можно указать только сразу после своей отметки (30 мин).
+    Возвращает (успех, старая цена)."""
+    pool = await _get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            if not await _has_recent_mark(conn, user_id, station_id):
+                return False, None
+            row = await conn.fetchrow("SELECT * FROM stations WHERE id = $1 FOR UPDATE", station_id)
+            if not row:
+                return False, None
+            old = _row_to_station(row).price_fresh()
+            await conn.execute(
+                "UPDATE stations SET price = $1, price_updated_at = $2 WHERE id = $3",
+                price, utcnow().isoformat(), station_id,
+            )
+            return True, old
+
+
+def _norm_name(name: str) -> str:
+    return "".join(ch for ch in name.lower() if ch.isalnum())
+
+
+async def find_duplicate_station(name: str, lat: float, lng: float) -> Station | None:
+    """Похожая заправка (одобренная или в очереди) рядом — значит, дубль."""
+    pool = await _get_pool()
+    rows = await pool.fetch("SELECT * FROM stations")
+    target = _norm_name(name)
+    for row in rows:
+        st = _row_to_station(row)
+        dist_m = haversine_km(lat, lng, st.latitude, st.longitude) * 1000
+        if dist_m > DUPLICATE_RADIUS_M:
+            continue
+        other = _norm_name(st.name)
+        if dist_m <= 40 or (target and other and (target in other or other in target)):
+            return st
+    return None
+
+
+async def count_user_submissions_today(user_id: int) -> int:
+    pool = await _get_pool()
+    return await pool.fetchval(
+        """
+        SELECT COUNT(*) FROM stations
+        WHERE submitted_by = $1 AND created_at::timestamptz > now() - interval '1 day'
+        """,
+        user_id,
+    )
 
 
 async def add_station(
@@ -439,9 +667,7 @@ async def add_station(
     longitude: float,
     submitted_by: int | None = None,
 ) -> int:
-    """Станция от юзера (bot/handlers/add_station.py) всегда уходит на
-    модерацию (is_approved=0) — на карту попадает только после /pending
-    одобрения админом, см. approve_station()."""
+    """Станция от водителя всегда уходит на модерацию (is_approved=0)."""
     pool = await _get_pool()
     return await pool.fetchval(
         """
@@ -449,19 +675,14 @@ async def add_station(
         VALUES ($1, $2, $3, $4, $5, 0, 0, $6)
         RETURNING id
         """,
-        name,
-        fuel_type,
-        address,
-        latitude,
-        longitude,
-        submitted_by,
+        name, fuel_type, address, latitude, longitude, submitted_by,
     )
 
 
 async def update_station_field(station_id: int, field: str, value) -> None:
-    """Обновляет одно поле заправки. `field` берётся из фиксированного набора
-    в handlers/admin.py, а не из пользовательского ввода, поэтому подстановка
-    имени колонки в SQL здесь безопасна."""
+    """`field` — из фиксированного набора в handlers/admin.py."""
+    if field not in ("name", "address", "fuel_type"):
+        raise ValueError(f"field not allowed: {field}")
     pool = await _get_pool()
     await pool.execute(f"UPDATE stations SET {field} = $1 WHERE id = $2", value, station_id)
 
@@ -469,10 +690,7 @@ async def update_station_field(station_id: int, field: str, value) -> None:
 async def update_station_location(station_id: int, latitude: float, longitude: float) -> None:
     pool = await _get_pool()
     await pool.execute(
-        "UPDATE stations SET latitude = $1, longitude = $2 WHERE id = $3",
-        latitude,
-        longitude,
-        station_id,
+        "UPDATE stations SET latitude = $1, longitude = $2 WHERE id = $3", latitude, longitude, station_id
     )
 
 
@@ -481,28 +699,45 @@ async def delete_station(station_id: int) -> None:
     await pool.execute("DELETE FROM stations WHERE id = $1", station_id)
 
 
-async def get_or_create_user_language(user_id: int) -> str:
+# ------------------------------------------------------------------- users
+
+
+async def get_user_language_info(user_id: int) -> tuple[str, bool]:
+    """(язык, выбран ли язык самим водителем). Создаёт строку при первом
+    обращении."""
     pool = await _get_pool()
-    row = await pool.fetchrow("SELECT language FROM users WHERE user_id = $1", user_id)
+    row = await pool.fetchrow("SELECT language, lang_chosen FROM users WHERE user_id = $1", user_id)
     if row:
-        return row["language"]
+        return row["language"], bool(row["lang_chosen"])
     await pool.execute(
         "INSERT INTO users (user_id, language) VALUES ($1, $2) ON CONFLICT (user_id) DO NOTHING",
         user_id,
         DEFAULT_LANG,
     )
-    return DEFAULT_LANG
+    return DEFAULT_LANG, False
+
+
+async def get_or_create_user_language(user_id: int) -> str:
+    lang, _ = await get_user_language_info(user_id)
+    return lang
 
 
 async def set_user_language(user_id: int, language: str) -> None:
     pool = await _get_pool()
     await pool.execute(
         """
-        INSERT INTO users (user_id, language) VALUES ($1, $2)
-        ON CONFLICT (user_id) DO UPDATE SET language = excluded.language
+        INSERT INTO users (user_id, language, lang_chosen) VALUES ($1, $2, 1)
+        ON CONFLICT (user_id) DO UPDATE SET language = excluded.language, lang_chosen = 1
         """,
         user_id,
         language,
+    )
+
+
+async def touch_user(user_id: int) -> None:
+    pool = await _get_pool()
+    await pool.execute(
+        "UPDATE users SET last_active_at = $1 WHERE user_id = $2", utcnow().isoformat(), user_id
     )
 
 
@@ -513,24 +748,20 @@ async def get_user_marks_count(user_id: int) -> int:
 
 
 async def toggle_favorite(user_id: int, station_id: int) -> bool:
-    """Переключает избранное для пары (пользователь, заправка).
-
-    Возвращает True, если после вызова заправка в избранном, False — если
-    убрана.
-    """
+    """True — после вызова заправка в избранном."""
     pool = await _get_pool()
-    exists = await pool.fetchrow(
-        "SELECT 1 FROM favorites WHERE user_id = $1 AND station_id = $2", user_id, station_id
-    )
-    if exists:
-        await pool.execute(
+    async with pool.acquire() as conn:
+        deleted = await conn.execute(
             "DELETE FROM favorites WHERE user_id = $1 AND station_id = $2", user_id, station_id
         )
-        return False
-    await pool.execute(
-        "INSERT INTO favorites (user_id, station_id) VALUES ($1, $2)", user_id, station_id
-    )
-    return True
+        if deleted != "DELETE 0":
+            return False
+        await conn.execute(
+            "INSERT INTO favorites (user_id, station_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+            user_id,
+            station_id,
+        )
+        return True
 
 
 async def get_user_favorite_ids(user_id: int) -> set[int]:
@@ -539,60 +770,127 @@ async def get_user_favorite_ids(user_id: int) -> set[int]:
     return {row["station_id"] for row in rows}
 
 
-async def get_favorite_user_ids(station_id: int) -> list[int]:
-    pool = await _get_pool()
-    rows = await pool.fetch("SELECT user_id FROM favorites WHERE station_id = $1", station_id)
-    return [row["user_id"] for row in rows]
-
-
 async def get_notification_settings(user_id: int) -> dict[str, bool]:
     pool = await _get_pool()
-    row = await pool.fetchrow(
-        f"SELECT {', '.join(NOTIFY_FIELDS)} FROM users WHERE user_id = $1", user_id
-    )
+    row = await pool.fetchrow(f"SELECT {', '.join(NOTIFY_FIELDS)} FROM users WHERE user_id = $1", user_id)
     if not row:
-        # Строки users ещё нет — отдаём значения по умолчанию из
-        # USER_NEW_COLUMNS, не создавая строку (она появится при первом
-        # toggle_notification_setting или любом другом действии пользователя).
         return {"notify_available": True, "notify_closed": False, "notify_queue": False, "notify_price": False}
     return {field: bool(row[field]) for field in NOTIFY_FIELDS}
 
 
 async def toggle_notification_setting(user_id: int, field: str) -> bool:
-    """Переключает одну из NOTIFY_FIELDS для пользователя. Возвращает новое
-    значение (True — включено)."""
     if field not in NOTIFY_FIELDS:
         raise ValueError(f"unknown notification field: {field}")
     pool = await _get_pool()
     async with pool.acquire() as conn:
         async with conn.transaction():
             await conn.execute(
-                "INSERT INTO users (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
-                user_id,
+                "INSERT INTO users (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING", user_id
             )
-            row = await conn.fetchrow(f"SELECT {field} FROM users WHERE user_id = $1", user_id)
-            new_value = 0 if row[field] else 1
-            await conn.execute(
-                f"UPDATE users SET {field} = $1 WHERE user_id = $2", new_value, user_id
+            return bool(
+                await conn.fetchval(
+                    f"UPDATE users SET {field} = 1 - {field} WHERE user_id = $1 RETURNING {field}",
+                    user_id,
+                )
             )
-    return bool(new_value)
 
 
 async def get_favorite_user_ids_with_setting(station_id: int, field: str) -> list[int]:
-    """Как get_favorite_user_ids, но только те, у кого включена настройка
-    `field` (одна из NOTIFY_FIELDS)."""
     if field not in NOTIFY_FIELDS:
         raise ValueError(f"unknown notification field: {field}")
     pool = await _get_pool()
     rows = await pool.fetch(
         f"""
-        SELECT f.user_id FROM favorites f
-        JOIN users u ON u.user_id = f.user_id
+        SELECT f.user_id FROM favorites f JOIN users u ON u.user_id = f.user_id
         WHERE f.station_id = $1 AND u.{field} = 1
         """,
         station_id,
     )
     return [row["user_id"] for row in rows]
+
+
+async def get_fuel_subscriptions(user_id: int) -> set[str]:
+    pool = await _get_pool()
+    value = await pool.fetchval("SELECT notify_fuel FROM users WHERE user_id = $1", user_id)
+    return {f for f in (value or "").split(",") if f}
+
+
+async def toggle_fuel_subscription(user_id: int, fuel_type: str) -> bool:
+    """Ф10. True — после вызова подписан."""
+    current = await get_fuel_subscriptions(user_id)
+    now_on = fuel_type not in current
+    if now_on:
+        current.add(fuel_type)
+    else:
+        current.discard(fuel_type)
+    pool = await _get_pool()
+    await pool.execute(
+        """
+        INSERT INTO users (user_id, notify_fuel) VALUES ($1, $2)
+        ON CONFLICT (user_id) DO UPDATE SET notify_fuel = excluded.notify_fuel
+        """,
+        user_id,
+        ",".join(sorted(current)),
+    )
+    return now_on
+
+
+async def get_fuel_subscriber_ids(fuel_type: str) -> list[int]:
+    pool = await _get_pool()
+    rows = await pool.fetch(
+        "SELECT user_id FROM users WHERE ',' || notify_fuel || ',' LIKE '%,' || $1 || ',%'",
+        fuel_type,
+    )
+    return [row["user_id"] for row in rows]
+
+
+# ----------------------------------------------------------- notify throttle
+
+# Кто и о какой заправке уже получал уведомление (в памяти: потеря при
+# перезапуске безопасна — максимум одно лишнее уведомление).
+_notify_sent: dict[tuple[int, str], datetime.datetime] = {}
+
+
+def notify_allowed(user_id: int, key: str) -> bool:
+    now = utcnow()
+    last = _notify_sent.get((user_id, key))
+    if last and (now - last).total_seconds() < NOTIFY_COOLDOWN_MIN * 60:
+        return False
+    _notify_sent[(user_id, key)] = now
+    if len(_notify_sent) > 20000:
+        cutoff = now - datetime.timedelta(minutes=NOTIFY_COOLDOWN_MIN)
+        for k in [k for k, v in _notify_sent.items() if v < cutoff]:
+            _notify_sent.pop(k, None)
+    return True
+
+
+# ------------------------------------------------------------------- stats
+
+
+async def get_stats() -> dict:
+    pool = await _get_pool()
+    row = await pool.fetchrow(
+        """
+        SELECT
+          (SELECT COUNT(*) FROM users) AS users_total,
+          (SELECT COUNT(*) FROM users
+             WHERE last_active_at IS NOT NULL
+               AND last_active_at::timestamp > (now() at time zone 'utc') - interval '1 day') AS active_1d,
+          (SELECT COUNT(*) FROM users
+             WHERE last_active_at IS NOT NULL
+               AND last_active_at::timestamp > (now() at time zone 'utc') - interval '7 days') AS active_7d,
+          (SELECT COUNT(*) FROM marks WHERE created_at > now() - interval '1 day') AS marks_1d,
+          (SELECT COUNT(*) FROM marks WHERE created_at > now() - interval '7 days') AS marks_7d,
+          (SELECT COUNT(DISTINCT user_id) FROM marks WHERE created_at > now() - interval '7 days') AS markers_7d,
+          (SELECT COUNT(*) FROM marks WHERE created_at > now() - interval '7 days' AND near = 1) AS near_7d,
+          (SELECT COUNT(*) FROM stations WHERE is_approved = 0) AS pending,
+          (SELECT COUNT(*) FROM favorites) AS favorites
+        """
+    )
+    return dict(row)
+
+
+# ------------------------------------------------------------ announcements
 
 
 async def get_announcement() -> dict[str, str]:
@@ -625,15 +923,10 @@ async def clear_announcement() -> None:
 
 async def seed_tips_if_empty() -> None:
     pool = await _get_pool()
-    count = await pool.fetchval("SELECT COUNT(*) FROM tips")
-    if count > 0:
+    if await pool.fetchval("SELECT COUNT(*) FROM tips") > 0:
         return
     for tip in SEED_TIPS:
-        await pool.execute(
-            "INSERT INTO tips (tip_uz, tip_ru) VALUES ($1, $2)",
-            tip["uz"],
-            tip["ru"],
-        )
+        await pool.execute("INSERT INTO tips (tip_uz, tip_ru) VALUES ($1, $2)", tip["uz"], tip["ru"])
 
 
 async def get_all_tips() -> list[dict]:
@@ -649,21 +942,15 @@ async def add_tip(tip_uz: str, tip_ru: str) -> None:
 
 async def delete_tip(tip_id: int) -> bool:
     pool = await _get_pool()
-    result = await pool.execute("DELETE FROM tips WHERE id = $1", tip_id)
-    return result != "DELETE 0"
+    return await pool.execute("DELETE FROM tips WHERE id = $1", tip_id) != "DELETE 0"
 
 
 async def seed_news_if_empty() -> None:
     pool = await _get_pool()
-    count = await pool.fetchval("SELECT COUNT(*) FROM news_items")
-    if count > 0:
+    if await pool.fetchval("SELECT COUNT(*) FROM news_items") > 0:
         return
     for item in SEED_NEWS:
-        await pool.execute(
-            "INSERT INTO news_items (news_uz, news_ru) VALUES ($1, $2)",
-            item["uz"],
-            item["ru"],
-        )
+        await pool.execute("INSERT INTO news_items (news_uz, news_ru) VALUES ($1, $2)", item["uz"], item["ru"])
 
 
 async def get_all_news() -> list[dict]:
@@ -685,42 +972,59 @@ async def get_all_news() -> list[dict]:
     ]
 
 
-async def add_news(
-    news_uz: str,
-    news_ru: str,
-    source: str | None = None,
-    url: str | None = None,
-    category: str = "country",
-) -> None:
+async def add_news(news_uz: str, news_ru: str, source=None, url=None, category: str = "country") -> None:
     pool = await _get_pool()
     await pool.execute(
         "INSERT INTO news_items (news_uz, news_ru, source, url, category) VALUES ($1, $2, $3, $4, $5)",
-        news_uz,
-        news_ru,
-        source,
-        url,
-        category,
+        news_uz, news_ru, source, url, category,
     )
 
 
 async def delete_news(news_id: int) -> bool:
     pool = await _get_pool()
-    result = await pool.execute("DELETE FROM news_items WHERE id = $1", news_id)
-    return result != "DELETE 0"
+    return await pool.execute("DELETE FROM news_items WHERE id = $1", news_id) != "DELETE 0"
 
 
-async def has_seen_queue_tip(user_id: int) -> bool:
+# -------------------------------------------------------------- FSM storage
+
+
+async def fsm_get(key: str) -> tuple[str | None, dict]:
     pool = await _get_pool()
-    row = await pool.fetchrow("SELECT seen_queue_tip FROM users WHERE user_id = $1", user_id)
-    return bool(row["seen_queue_tip"]) if row else False
+    row = await pool.fetchrow("SELECT state, data FROM fsm_state WHERE key = $1", key)
+    if not row:
+        return None, {}
+    data = row["data"]
+    if isinstance(data, str):
+        data = json.loads(data)
+    return row["state"], data or {}
 
 
-async def mark_seen_queue_tip(user_id: int) -> None:
+async def fsm_set_state(key: str, state: str | None) -> None:
     pool = await _get_pool()
     await pool.execute(
         """
-        INSERT INTO users (user_id, seen_queue_tip) VALUES ($1, 1)
-        ON CONFLICT (user_id) DO UPDATE SET seen_queue_tip = 1
+        INSERT INTO fsm_state (key, state, updated_at) VALUES ($1, $2, now())
+        ON CONFLICT (key) DO UPDATE SET state = excluded.state, updated_at = now()
         """,
-        user_id,
+        key,
+        state,
+    )
+
+
+async def fsm_set_data(key: str, data: dict) -> None:
+    pool = await _get_pool()
+    await pool.execute(
+        """
+        INSERT INTO fsm_state (key, data, updated_at) VALUES ($1, $2::jsonb, now())
+        ON CONFLICT (key) DO UPDATE SET data = excluded.data, updated_at = now()
+        """,
+        key,
+        json.dumps(data, ensure_ascii=False),
+    )
+
+
+async def fsm_cleanup(days: int = 7) -> None:
+    pool = await _get_pool()
+    await pool.execute(
+        "DELETE FROM fsm_state WHERE updated_at < now() - make_interval(days => $1)", days
     )
