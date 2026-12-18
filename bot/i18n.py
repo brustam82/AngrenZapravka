@@ -25,7 +25,7 @@ BUTTONS = {
     # главное меню (reply-клавиатура)
     "status": {"uz": "⛽ Zapravkalar", "ru": "⛽ Заправки"},
     "nearest": {"uz": "🧭 Eng yaqini", "ru": "🧭 Ближайшая"},
-    "update": {"uz": '✅ Holatni belgilash', "ru": "✅ Отметить статус"},
+    "update": {"uz": '✅ Statusni belgilash', "ru": "✅ Отметить статус"},
     "map": {"uz": "🗺 Xarita", "ru": "🗺 Карта"},
     "add": {"uz": "➕ Qoʻshish", "ru": "➕ Добавить"},
     "more": {"uz": "⚙️ Yana", "ru": "⚙️ Ещё"},
@@ -39,7 +39,7 @@ BUTTONS = {
     "fav_add": {"uz": '☆ Sevimlilarga qoʻshish', "ru": "☆ В избранное"},
     "fav_remove": {"uz": "⭐ Sevimlilarda", "ru": "⭐ В избранном"},
     "share": {"uz": "📤 Ulashish", "ru": "📤 Поделиться"},
-    "mark_here": {"uz": "✅ Holatni belgilash", "ru": "✅ Отметить статус"},
+    "mark_here": {"uz": "✅ Statusni belgilash", "ru": "✅ Отметить статус"},
     "mark_other": {"uz": "✅ {fuel} holatini ham belgilash", "ru": "✅ Отметить и {fuel}"},
     "add_queue": {"uz": "👥 Navbat", "ru": "👥 Очередь"},
     "add_price": {"uz": "💵 Narx", "ru": "💵 Цена"},
@@ -73,7 +73,7 @@ BUTTONS = {
 LEGACY_BUTTONS = {
     "add": ("➕ Qo'shish",),
     "more": ("⚙️ Ko'proq",),
-    "update": ("✅ Holat belgilash",),
+    "update": ("✅ Holat belgilash", "✅ Holatni belgilash"),
     "cancel": ("⬅️ Bekor qilish", "⬅️ Отмена"),
     "choose_from_list": ("📋 Ro'yxatdan tanlash",),
 }
@@ -296,7 +296,7 @@ TEXTS = {
             '\n'
             '⛽ <b>Zapravkalar</b> — joriy holat\n'
             '🧭 <b>Eng yaqini</b> — yaqin atrofdagi ishlayotgan zapravka\n'
-            '✅ <b>Holatni belgilash</b> — zapravkada boʻlsangiz, 3 marta bosib, boshqalarga yordam bering\n'
+            '✅ <b>Statusni belgilash</b> — zapravkada boʻlsangiz, 3 marta bosib, boshqalarga yordam bering\n'
             '🗺 <b>Xarita</b> — barcha zapravkalar bitta xaritada\n'
             '\n'
             'Quyidagi tugmalardan birini tanlang 👇'
@@ -327,7 +327,7 @@ TEXTS = {
             'Holatni zapravkada turgan haydovchilar belgilaydi:\n'
             '🟢 ishlayapti · 🔴 yopiq · 🟣 navbat bor · 🟠 yoqilgʻi kam\n'
             '\n'
-            '✅ <b>Holatni belgilash</b> → joylashuvingizni yuboring → holatni tanlang. Boʻldi!\n'
+            '✅ <b>Statusni belgilash</b> → joylashuvingizni yuboring → holatni tanlang. Boʻldi!\n'
             'Istasangiz, navbat va narxni ham qoʻshishingiz mumkin.\n'
             '\n'
             '📍 Zapravka yonida turib belgilangan holat ishonchliroq boʻladi va xaritada maxsus belgi bilan koʻrsatiladi.\n'
@@ -515,7 +515,7 @@ TEXTS = {
         "uz": (
             (
             '🛑 Bu zapravkadagi holat {n} daqiqa oldin shu yerda boʻlgan haydovchi tomonidan belgilangan.\n'
-            'Agar holat oʻzgargan boʻlsa, zapravka yonida turib, joylashuvingizni yuborgan holda ✅ <b>Holatni belgilash</b> tugmasi orqali yangi holatni kiriting.'
+            'Agar holat oʻzgargan boʻlsa, zapravka yonida turib, joylashuvingizni yuborgan holda ✅ <b>Statusni belgilash</b> tugmasi orqali yangi holatni kiriting.'
         )
         ),
         "ru": (
@@ -699,7 +699,7 @@ TEXTS = {
         "uz": (
             '🏅 <b>Mening hissam</b>\n'
             '\n'
-            'Siz hali biror marta holat belgilamagansiz. Boshlash uchun ✅ <b>Holatni belgilash</b> tugmasini bosing!'
+            'Siz hali biror marta holat belgilamagansiz. Boshlash uchun ✅ <b>Statusni belgilash</b> tugmasini bosing!'
         ),
         "ru": "🏅 <b>Мой вклад</b>\n\nВы ещё не отмечали статус. Начните с ✅ <b>Отметить статус</b>!",
     },
