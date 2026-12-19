@@ -568,8 +568,13 @@ async def apply_mark(
                 return result
 
             age = station.status_age_minutes()
+            # "near" из Mini App — это координаты, присланные самим клиентом в
+            # JSON, без проверки Telegram: их легко подделать запросом в обход
+            # интерфейса. Поэтому отметка из карты никогда не обходит защиту
+            # "не перебивать свежую отметку с места" — это может только бот
+            # (там near приходит из родного запроса геолокации Telegram).
             if (
-                not near
+                (not near or source == "map")
                 and station.status_near
                 and station.status_updated_by not in (None, user_id)
                 and status != station.status

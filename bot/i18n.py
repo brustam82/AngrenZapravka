@@ -881,6 +881,13 @@ TEXTS = {
         "uz": "🟢 Maʼlumotlar bazasi yana ishlayapti.",
         "ru": "🟢 База данных снова работает.",
     },
+    "alert_webapp_down": {
+        "uz": (
+            '⚠️ <b>Mini App (xarita) ishlamayapti</b>: <code>{endpoint}</code>.\n'
+            'Batafsil — Render loglarida. Keyingi xabar kamida 30 daqiqadan soʻng.'
+        ),
+        "ru": "⚠️ <b>Mini App (карта) не работает</b>: <code>{endpoint}</code>.\nПодробности — в логах Render. Следующее такое сообщение — не раньше чем через 30 минут.",
+    },
     "admin_pick_station_edit": {"uz": "✏️ Qaysi zapravkani tahrirlaymiz?", "ru": "✏️ Какую заправку редактируем?"},
     "admin_pick_station_delete": {"uz": "🗑 Qaysi zapravkani oʻchiramiz?", "ru": "🗑 Какую заправку удаляем?"},
     "admin_choose_field": {"uz": (

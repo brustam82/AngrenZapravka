@@ -113,6 +113,10 @@ async def api_stations(request: web.Request) -> web.Response:
         logger.exception("api_stations failed")
         if _stations_cache["payload"] is not None:
             return web.json_response(_stations_cache["payload"], headers={"X-Data-Stale": "1"})
+        # Нет вообще никакого кэша — значит это не первый запрос после
+        # рестарта, а реальный сбой: водители видят пустую карту. Сообщаем.
+        await alerts.notify_admins(request.app.get("bot"), "alert_webapp_down",
+                                   key="webapp_stations", endpoint="/api/stations")
         return web.json_response({"error": "unavailable"}, status=503)
 
 
@@ -452,6 +456,8 @@ async def api_mark(request: web.Request) -> web.Response:
                                    near=near, distance_m=dist_m, source="map")
     except Exception:
         logger.exception("api_mark failed")
+        await alerts.notify_admins(request.app.get("bot"), "alert_webapp_down",
+                                   key="webapp_mark", endpoint="/api/mark")
         return web.json_response({"ok": False, "error": "server"}, status=503)
 
     messages = {
@@ -492,7 +498,13 @@ async def api_report(request: web.Request) -> web.Response:
     if now - _report_last.get(user["id"], -REPORT_COOLDOWN_SEC) < REPORT_COOLDOWN_SEC:
         return web.json_response({"ok": False, "error": "rate_limited"}, status=429)
 
-    station = await db.get_station(station_id)
+    try:
+        station = await db.get_station(station_id)
+    except Exception:
+        logger.exception("api_report: db lookup failed")
+        await alerts.notify_admins(request.app.get("bot"), "alert_webapp_down",
+                                   key="webapp_report", endpoint="/api/report")
+        return web.json_response({"ok": False, "error": "server"}, status=503)
     if not station:
         return web.json_response({"ok": False, "error": "not_found"}, status=404)
 

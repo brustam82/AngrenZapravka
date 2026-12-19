@@ -39,6 +39,7 @@
   var BENZIN = ["ai92", "ai95"];
   var CATEGORIES = ["metan", "propan", "benzin"];
   var TAG_MIN_ZOOM = 14;
+  var NEAR_SORT_RADIUS_M = 3000;
   var REFRESH_MS = 60 * 1000;
   var DEFAULT_CENTER = [41.0167, 70.1436];
 
@@ -554,10 +555,17 @@
       list = list.filter(function (p) { return normName(p.name).indexOf(q) !== -1; });
     }
     if (userPos) {
-      // Ближайшая РАБОТАЮЩАЯ заправка — первая: сортируем по статусу, затем по расстоянию.
+      // Ближайшая РАБОТАЮЩАЯ заправка — первая, но только среди близких:
+      // закрытая за 10 км не должна стоять выше неизвестной в 300 метрах.
+      // Сначала группируем по расстоянию (рядом/далеко), и только ВНУТРИ
+      // "рядом" сортируем по статусу; "далеко" — просто по расстоянию.
       list.sort(function (a, b) {
+        var da = placeDistance(a), db = placeDistance(b);
+        var nearA = da <= NEAR_SORT_RADIUS_M, nearB = db <= NEAR_SORT_RADIUS_M;
+        if (nearA !== nearB) return nearA ? -1 : 1;
+        if (!nearA) return da - db;
         var ra = STATUS_RANK[bestStatus(placeRows(a))], rb = STATUS_RANK[bestStatus(placeRows(b))];
-        return ra !== rb ? ra - rb : placeDistance(a) - placeDistance(b);
+        return ra !== rb ? ra - rb : da - db;
       });
     } else {
       list.sort(function (a, b) {
