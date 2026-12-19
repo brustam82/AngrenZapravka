@@ -7,6 +7,7 @@ API:
   GET  /api/weather   — погода Open-Meteo (кэш 30 мин на сервере)
   POST /api/me        — язык пользователя (по подписанным данным Telegram)
   POST /api/mark      — отметка статуса из карты (Ф6), те же правила, что в боте
+  POST /api/report    — жалоба на данные станции из карты, уходит админу в Telegram
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from aiohttp import web
 from bot import alerts
 from bot import database as db
 from bot.config import (
+    ADMIN_IDS,
     BOT_TOKEN,
     MAPTILER_KEY,
     MARK_RADIUS_M,
@@ -124,6 +126,7 @@ MAP_UI_TEXTS = {
     "stale_data": {"uz": 'Server bilan aloqa yoʻq — oxirgi saqlangan maʼlumotlar koʻrsatilmoqda.', "ru": "Нет связи с сервером — показаны последние данные."},
     "retry": {"uz": "Qayta urinish", "ru": "Повторить"},
     "filter_all": {"uz": "Barchasi", "ru": "Все"},
+    "mixed_pin_hint": {"uz": "Rang-barang belgi — turli yoqilgʻi turlari holati har xil, oʻzingizga keragini tanlang", "ru": "Разноцветная метка — у видов топлива разный статус, выберите нужный фильтром"},
     "benzin": {"uz": "Benzin", "ru": "Бензин"},
     "near_title": {"uz": "Yaqin atrofda", "ru": "Рядом с Вами"},
     "list_title": {"uz": "Zapravkalar", "ru": "Заправки"},
@@ -156,6 +159,29 @@ MAP_UI_TEXTS = {
     "weekdays": {"uz": ["Yak", "Dush", "Sesh", "Chor", "Pay", "Jum", "Shan"], "ru": ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"]},
     "today": {"uz": "Bugun", "ru": "Сегодня"},
     "legend": {"uz": 'Holat belgilari', "ru": "Статусы"},
+    "back": {"uz": "Orqaga", "ru": "Назад"},
+    "close": {"uz": "Yopish", "ru": "Закрыть"},
+    "search_placeholder": {"uz": "Qidirish…", "ru": "Поиск…"},
+    "search_clear": {"uz": "Tozalash", "ru": "Очистить"},
+    "no_results": {"uz": 'Hech narsa topilmadi', "ru": "Ничего не найдено"},
+    "no_results_hint": {"uz": "Boshqa nom bilan qidirib koʻring yoki filtrni oʻzgartiring.", "ru": "Попробуйте другое название или смените фильтр."},
+    "working_summary": {"uz": "{n}/{total} ishlamoqda", "ru": "Работает: {n} из {total}"},
+    "onboard_1_title": {"uz": 'Holatni belgilang', "ru": "Отмечайте статус"},
+    "onboard_1_body": {"uz": "Zapravkada boʻlsangiz, bosib holatni koʻrsating — boshqalarga yordam bering.", "ru": "Если вы на заправке, отметьте статус — это поможет другим водителям."},
+    "onboard_2_title": {"uz": 'Sevimlilarga qoʻshing', "ru": "Добавляйте в избранное"},
+    "onboard_2_body": {"uz": 'Tez-tez boradigan zapravkangizni ☆ belgisi bilan saqlang.', "ru": "Сохраните свою заправку значком ☆, чтобы быстро её находить."},
+    "onboard_3_title": {"uz": "Yoqilgʻi boʻyicha filtrlang", "ru": "Фильтруйте по топливу"},
+    "onboard_3_body": {"uz": "Yuqoridagi tugmalar orqali faqat kerakli yoqilgʻi turini koʻring.", "ru": "Кнопками сверху можно показать только нужный вид топлива."},
+    "onboard_next": {"uz": "Keyingisi", "ru": "Далее"},
+    "onboard_done": {"uz": "Tushunarli", "ru": "Понятно"},
+    "onboard_skip": {"uz": "Oʻtkazib yuborish", "ru": "Пропустить"},
+    "report_issue": {"uz": 'Xatolik haqida xabar berish', "ru": "Сообщить об ошибке"},
+    "report_title": {"uz": "Nima notoʻgʻri?", "ru": "Что не так?"},
+    "report_placeholder": {"uz": 'Masalan: manzil notoʻgʻri, narx eskirgan...', "ru": "Например: неверный адрес, устаревшая цена…"},
+    "report_send": {"uz": "Yuborish", "ru": "Отправить"},
+    "report_sent": {"uz": "Rahmat! Admin xabaringizni oldi.", "ru": "Спасибо! Админ получил сообщение."},
+    "report_error": {"uz": "Yuborib boʻlmadi. Keyinroq qayta urining.", "ru": "Не удалось отправить. Попробуйте позже."},
+    "report_empty": {"uz": "Avval matn kiriting.", "ru": "Сначала введите текст."},
 }
 
 STATUS_PLAIN = {
@@ -442,6 +468,50 @@ async def api_mark(request: web.Request) -> web.Response:
     return web.json_response({"ok": result.accepted, "outcome": result.outcome, "near": near, "message": text})
 
 
+# ------------------------------------------------------------------ report
+
+_report_last: dict[int, float] = {}
+REPORT_COOLDOWN_SEC = 60
+REPORT_MAX_LEN = 500
+
+
+async def api_report(request: web.Request) -> web.Response:
+    body = await _read_json(request)
+    user = validate_init_data(str(body.get("initData", "")))
+    if not user:
+        return web.json_response({"ok": False, "error": "auth"}, status=401)
+    try:
+        station_id = int(body.get("station_id"))
+    except (TypeError, ValueError):
+        return web.json_response({"ok": False, "error": "bad_request"}, status=400)
+    text = str(body.get("text", "")).strip()[:REPORT_MAX_LEN]
+    if not text:
+        return web.json_response({"ok": False, "error": "empty"}, status=400)
+
+    now = time.monotonic()
+    if now - _report_last.get(user["id"], -REPORT_COOLDOWN_SEC) < REPORT_COOLDOWN_SEC:
+        return web.json_response({"ok": False, "error": "rate_limited"}, status=429)
+
+    station = await db.get_station(station_id)
+    if not station:
+        return web.json_response({"ok": False, "error": "not_found"}, status=404)
+
+    _report_last[user["id"]] = now
+    bot = request.app["bot"]
+    if bot is not None and ADMIN_IDS:
+        who = user.get("username") and f"@{user['username']}" or user.get("first_name", "")
+        message = (
+            f"🚩 Xabar / Жалоба — {station.name} (#{station.id})\n"
+            f"{who} ({user['id']}):\n{text}"
+        )
+        for admin_id in ADMIN_IDS:
+            try:
+                await bot.send_message(admin_id, message)
+            except Exception:
+                logger.warning("could not deliver report to admin %s", admin_id, exc_info=True)
+    return web.json_response({"ok": True})
+
+
 # -------------------------------------------------------------------- page
 
 
@@ -491,5 +561,6 @@ def build_web_app(bot=None) -> web.Application:
     app.router.add_get("/api/weather", api_weather)
     app.router.add_post("/api/me", api_me)
     app.router.add_post("/api/mark", api_mark)
+    app.router.add_post("/api/report", api_report)
     app.router.add_static("/static/", path=STATIC_DIR, name="static")
     return app

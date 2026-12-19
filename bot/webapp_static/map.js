@@ -68,9 +68,14 @@
     chevronLeft: '<path d="m15 18-6-6 6-6"/>',
     x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
     pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>',
+    flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+    droplet: '<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>',
+    flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
+    search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   };
   var STATUS_ICON = { working: "checkCircle2", queue: "users", low_fuel: "alertTriangle", closed: "xCircle", no_data: "circleDashed" };
   var WEATHER_ICON = { clear: "sun", cloudy: "cloud", fog: "cloudFog", drizzle: "cloudDrizzle", rain: "cloudRain", snow: "cloudSnow", storm: "cloudLightning" };
+  var CAT_ICON = { metan: "flame", propan: "droplet", benzin: "fuel" };
 
   function icon(name) {
     return '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON_PATHS[name] + "</svg>";
@@ -102,6 +107,13 @@
   var userMarker = null;
   var sheetMode = { kind: "list" }; // {kind:"list"} | {kind:"place", key}
   var sheetExpanded = false;
+  var searchQuery = "";
+  var prevSignal = {}; // place.key -> "status,status,..." по всем видам топлива (без учёта фильтра)
+  var startStationId = Number(new URLSearchParams(location.search).get("station")) || 0;
+  var startParamHandled = false;
+  var ONBOARD_KEY = "angren_onboard_v1";
+  var onboardSteps = ["onboard_1", "onboard_2", "onboard_3"];
+  var onboardIdx = 0;
 
   function ui(key) {
     var item = i18n && i18n.ui[key];
@@ -239,7 +251,8 @@
     el.innerHTML = chips.map(function (key) {
       var label = key === "all" ? ui("filter_all") : catText(key);
       return '<button type="button" role="tab" class="chip' + (activeCat === key ? " chip--on" : "") +
-        '" data-cat="' + key + '" aria-selected="' + (activeCat === key) + '">' + esc(label) + "</button>";
+        '" data-cat="' + key + '" aria-selected="' + (activeCat === key) + '">' +
+        (key !== "all" ? icon(CAT_ICON[key]) : "") + esc(label) + "</button>";
     }).join("");
   }
 
@@ -330,11 +343,58 @@
   // ===================================================================
   // Карта и метки (обновляются на месте — открытая карточка не закрывается)
   // ===================================================================
+  function placeSignal(place) {
+    return place.rows.map(function (r) { return r.status; }).join(",");
+  }
+
+  // Статус КОНКРЕТНОГО вида топлива в месте — нужно, чтобы при виде "Все"
+  // метка не врала: нельзя красить её в "работает", если работает только
+  // ДРУГОЙ вид топлива, а нужный водителю — закрыт.
+  function categoryStatus(place, cat) {
+    var rows = place.rows.filter(function (r) { return categoryOf(r.fuel_type) === cat; });
+    return rows.length ? bestStatus(rows) : null;
+  }
+
+  function anyMixedPlace() {
+    return places.some(function (place) {
+      var catsHere = CATEGORIES.filter(function (c) { return place.cats[c]; });
+      if (catsHere.length < 2) return false;
+      var statuses = catsHere.map(function (c) { return categoryStatus(place, c); });
+      return statuses.some(function (s) { return s !== statuses[0]; });
+    });
+  }
+
   function markerHtml(place, rows) {
     var status = bestStatus(rows);
     var stale = rows.every(function (r) { return r.status === "no_data" && r.last_status && r.last_status !== "unknown"; });
-    var html = '<div class="pin pin--' + status + (stale ? " pin--stale" : "") + (sheetMode.key === place.key ? " pin--active" : "") + '">';
-    if (status === "working") html += '<span class="pin__pulse"></span>';
+    var sig = placeSignal(place);
+    var age = freshestAge(place.rows);
+    var justUpdated = (prevSignal[place.key] != null && prevSignal[place.key] !== sig) || (age != null && age <= 5);
+    prevSignal[place.key] = sig;
+
+    // При фильтре "Все" с разными видами топлива один цвет врал бы про
+    // какой-то из них — делим метку на дольки по числу видов топлива.
+    var catsHere = CATEGORIES.filter(function (c) { return place.cats[c]; });
+    var catStatuses = catsHere.map(function (c) { return categoryStatus(place, c); });
+    var mixed = activeCat === "all" && catsHere.length > 1 &&
+      catStatuses.some(function (s) { return s !== catStatuses[0]; });
+
+    var pinAttrs = "";
+    var pinClass = "pin";
+    if (mixed) {
+      pinClass += " pin--mixed";
+      var n = catsHere.length;
+      var stops = catsHere.map(function (c, i) {
+        var color = STATUS_COLORS[categoryStatus(place, c)] || STATUS_COLORS.no_data;
+        return color + " " + Math.round((i / n) * 100) + "% " + Math.round(((i + 1) / n) * 100) + "%";
+      });
+      pinAttrs = ' style="background: conic-gradient(' + stops.join(", ") + ')"';
+    } else {
+      pinClass += " pin--" + status;
+    }
+    var html = '<div class="' + pinClass + (stale ? " pin--stale" : "") + (sheetMode.key === place.key ? " pin--active" : "") + '"' + pinAttrs + ">";
+    if (justUpdated) html += '<span class="pin__ring"></span>';
+    if (!mixed && status === "working") html += '<span class="pin__pulse"></span>';
     html += icon("fuel") + "</div>";
     if (tagsVisible) {
       html += '<div class="tag">' + rows.map(function (r) {
@@ -489,8 +549,16 @@
 
   function sortedPlaces() {
     var list = places.filter(function (p) { return placeRows(p).length; });
-    if (freshUserPos() || userPos) {
-      list.sort(function (a, b) { return placeDistance(a) - placeDistance(b); });
+    if (searchQuery.trim()) {
+      var q = normName(searchQuery);
+      list = list.filter(function (p) { return normName(p.name).indexOf(q) !== -1; });
+    }
+    if (userPos) {
+      // Ближайшая РАБОТАЮЩАЯ заправка — первая: сортируем по статусу, затем по расстоянию.
+      list.sort(function (a, b) {
+        var ra = STATUS_RANK[bestStatus(placeRows(a))], rb = STATUS_RANK[bestStatus(placeRows(b))];
+        return ra !== rb ? ra - rb : placeDistance(a) - placeDistance(b);
+      });
     } else {
       list.sort(function (a, b) {
         var d = STATUS_RANK[bestStatus(placeRows(a))] - STATUS_RANK[bestStatus(placeRows(b))];
@@ -516,22 +584,38 @@
 
   function renderList() {
     var list = sortedPlaces();
+    var allWithFuel = places.filter(function (p) { return p.rows.length; });
+    var workingAll = allWithFuel.filter(function (p) { return bestStatus(p.rows) === "working"; }).length;
     var html = '<div class="sheet__head"><div><h2>' + esc(userPos ? ui("near_title") : ui("list_title")) + "</h2>";
     html += '<div class="sheet__sub">' + esc(userPos ? "" : ui("list_hint_geo")) + "</div></div></div>";
+    if (allWithFuel.length) {
+      html += '<div class="summary-line">' + esc(ui("working_summary").replace("{n}", workingAll).replace("{total}", allWithFuel.length)) + "</div>";
+    }
+    html += '<div class="search-wrap"><span class="search-wrap__icon">' + icon("search") + '</span>' +
+      '<input type="search" id="search-input" class="search-input" placeholder="' + esc(ui("search_placeholder")) + '" value="' + esc(searchQuery) + '">' +
+      (searchQuery ? '<button type="button" class="search-clear" id="search-clear" aria-label="' + esc(ui("search_clear")) + '">' + icon("x") + "</button>" : "") +
+      "</div>";
     if (dataStale) html += '<div class="notice">' + esc(ui("stale_data")) + "</div>";
-    html += '<ul class="plist">';
-    list.forEach(function (p) {
-      var rows = placeRows(p);
-      var dist = placeDistance(p);
-      var age = freshestAge(rows);
-      html += '<li><button type="button" class="pitem" data-place="' + esc(p.key) + '">' +
-        '<span class="pitem__dot pitem__dot--' + bestStatus(rows) + '"></span>' +
-        '<span class="pitem__main"><b>' + esc(p.name) + '</b><span class="pitem__minis">' + rowsSummary(rows) + "</span></span>" +
-        '<span class="pitem__side">' + (dist != null ? "<b>" + fmtDistance(dist) + "</b>" : "") +
-        (age != null ? "<small>" + esc(ageText(age)) + "</small>" : "") + "</span></button></li>";
-    });
-    html += "</ul>";
+    if (!list.length) {
+      html += '<div class="empty-state">' + icon("mapPin") + "<p>" + esc(ui("no_results")) + "</p><span>" + esc(ui("no_results_hint")) + "</span></div>";
+    } else {
+      html += '<ul class="plist">';
+      list.forEach(function (p) {
+        var rows = placeRows(p);
+        var dist = placeDistance(p);
+        var age = freshestAge(rows);
+        html += '<li><button type="button" class="pitem" data-place="' + esc(p.key) + '">' +
+          '<span class="pitem__dot pitem__dot--' + bestStatus(rows) + '"></span>' +
+          '<span class="pitem__main"><b>' + esc(p.name) + '</b><span class="pitem__minis">' + rowsSummary(rows) + "</span></span>" +
+          '<span class="pitem__side">' + (dist != null ? "<b>" + fmtDistance(dist) + "</b>" : "") +
+          (age != null ? "<small>" + esc(ageText(age)) + "</small>" : "") + "</span></button></li>";
+      });
+      html += "</ul>";
+    }
     html += legendHtml();
+    if (activeCat === "all" && anyMixedPlace()) {
+      html += '<div class="legend__hint">' + esc(ui("mixed_pin_hint")) + "</div>";
+    }
     sheetBody.innerHTML = html;
     sheetBody.insertAdjacentHTML("beforeend", '<div class="sheet__cta"><button type="button" class="cta" id="cta-mark">' + icon("checkCircle2") + esc(ui("mark_btn")) + "</button></div>");
   }
@@ -546,7 +630,7 @@
     var rows = place.rows;
     var dist = placeDistance(place);
     var html = '<div class="sheet__head sheet__head--place">' +
-      '<button type="button" class="icon-btn" id="sheet-back" aria-label="back">' + icon("chevronLeft") + "</button>" +
+      '<button type="button" class="icon-btn" id="sheet-back" aria-label="' + esc(ui("back")) + '">' + icon("chevronLeft") + "</button>" +
       "<div><h2>" + esc(place.name) + "</h2>" +
       '<div class="sheet__sub">' + icon("mapPin") + esc(place.address || "") + (dist != null ? " · " + fmtDistance(dist) : "") + "</div></div></div>";
     if (dataStale) html += '<div class="notice">' + esc(ui("stale_data")) + "</div>";
@@ -572,6 +656,7 @@
     html += '<div class="sheet__cta sheet__cta--two">' +
       '<a class="cta cta--ghost" target="_blank" rel="noopener" href="https://yandex.ru/maps/?rtext=~' + place.lat + "," + place.lng + '&rtt=auto">' + icon("navigation") + esc(ui("route")) + "</a>" +
       '<button type="button" class="cta" id="cta-mark-place">' + icon("pencil") + esc(ui("mark_btn")) + "</button></div>";
+    html += '<button type="button" class="report-link" id="cta-report">' + icon("flag") + esc(ui("report_issue")) + "</button>";
     sheetBody.innerHTML = html;
   }
 
@@ -623,6 +708,23 @@
     if (e.target.closest("#sheet-back")) return showList();
     if (e.target.closest("#cta-mark")) return startMarkFromList();
     if (e.target.closest("#cta-mark-place")) return openMarkModal(placeByKey[sheetMode.key]);
+    if (e.target.closest("#cta-report")) return openReportModal(placeByKey[sheetMode.key]);
+    if (e.target.closest("#search-clear")) {
+      searchQuery = "";
+      renderSheet();
+    }
+  });
+
+  sheetBody.addEventListener("input", function (e) {
+    if (e.target.id !== "search-input") return;
+    searchQuery = e.target.value;
+    renderSheet();
+    var el = document.getElementById("search-input");
+    if (el) {
+      el.focus();
+      var pos = el.value.length;
+      try { el.setSelectionRange(pos, pos); } catch (err) { /* type="search" в части браузеров не поддерживает */ }
+    }
   });
 
   // Перетаскивание шторки за «ручку» + тап по ней.
@@ -698,7 +800,7 @@
     var dist = pos ? distanceM(pos.lat, pos.lng, place.lat, place.lng) : null;
     var isNear = dist != null && dist <= i18n.mark_radius_m;
     var html = '<div class="modal__head"><div><h3>' + esc(ui("mark_title")) + "</h3><div class=\"sheet__sub\">" + esc(place.name) + "</div></div>" +
-      '<button type="button" class="icon-btn" data-close="1" aria-label="close">' + icon("x") + "</button></div>";
+      '<button type="button" class="icon-btn" data-close="1" aria-label="' + esc(ui("close")) + '">' + icon("x") + "</button></div>";
     html += '<div class="geo-note ' + (isNear ? "geo-note--ok" : "") + '">' + esc(isNear ? ui("mark_near") : ui("mark_remote")) + "</div>";
     place.rows.forEach(function (r) {
       if (place.rows.length > 1) html += '<div class="mark-fuel">' + esc(fuelText(r.fuel_type)) + "</div>";
@@ -756,6 +858,60 @@
         Array.prototype.forEach.call(all, function (b) { b.disabled = false; });
         btn.classList.remove("mark-btn--busy");
         toast(ui("mark_error"), "warn");
+      });
+  });
+
+  // ===================================================================
+  // Жалоба на данные станции (неверный адрес/цена и т.п.) — уходит админу
+  // ===================================================================
+  function openReportModal(place) {
+    if (!place) return;
+    haptic();
+    if (!initData) {
+      toast(ui("mark_need_tg"), "warn");
+      return;
+    }
+    var html = '<div class="modal__head"><div><h3>' + esc(ui("report_title")) + "</h3><div class=\"sheet__sub\">" + esc(place.name) + "</div></div>" +
+      '<button type="button" class="icon-btn" data-close="1" aria-label="' + esc(ui("close")) + '">' + icon("x") + "</button></div>" +
+      '<textarea id="report-text" class="report-textarea" maxlength="500" placeholder="' + esc(ui("report_placeholder")) + '"></textarea>' +
+      '<button type="button" class="cta cta--block" id="report-send">' + icon("flag") + esc(ui("report_send")) + "</button>" +
+      '<button type="button" class="cta cta--ghost cta--block" data-close="1">' + esc(ui("cancel")) + "</button>";
+    modalCard.innerHTML = html;
+    modalCard.dataset.reportStationId = place.rows[0].id;
+    modal.hidden = false;
+    requestAnimationFrame(function () { modal.classList.add("modal--open"); });
+  }
+
+  modalCard.addEventListener("click", function (e) {
+    var btn = e.target.closest("#report-send");
+    if (!btn) return;
+    var ta = document.getElementById("report-text");
+    var text = ((ta && ta.value) || "").trim();
+    if (!text) {
+      toast(ui("report_empty"), "warn");
+      return;
+    }
+    btn.disabled = true;
+    fetch("/api/report", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ initData: initData, station_id: Number(modalCard.dataset.reportStationId), text: text }),
+    })
+      .then(function (r) { return r.json().catch(function () { return {}; }); })
+      .then(function (j) {
+        if (j.ok) {
+          haptic("ok");
+          closeModal();
+          toast(ui("report_sent"), "ok");
+        } else {
+          haptic("warning");
+          btn.disabled = false;
+          toast(ui("report_error"), "warn");
+        }
+      })
+      .catch(function () {
+        haptic("error");
+        btn.disabled = false;
+        toast(ui("report_error"), "warn");
       });
   });
 
@@ -836,6 +992,68 @@
     };
   }
 
+  // ===================================================================
+  // Короткий онбординг (3 шага) при первом открытии
+  // ===================================================================
+  function renderOnboard() {
+    var key = onboardSteps[onboardIdx];
+    var last = onboardIdx === onboardSteps.length - 1;
+    var html = '<div class="onboard__dots">' + onboardSteps.map(function (_, i) {
+      return '<span class="onboard__dot' + (i === onboardIdx ? " onboard__dot--on" : "") + '"></span>';
+    }).join("") + "</div>" +
+      "<h3>" + esc(ui(key + "_title")) + "</h3><p>" + esc(ui(key + "_body")) + "</p>" +
+      '<div class="onboard__actions">' +
+      (last ? "" : '<button type="button" class="cta cta--ghost" id="onboard-skip">' + esc(ui("onboard_skip")) + "</button>") +
+      '<button type="button" class="cta" id="onboard-next">' + esc(last ? ui("onboard_done") : ui("onboard_next")) + "</button>" +
+      "</div>";
+    document.getElementById("onboard-card").innerHTML = html;
+  }
+
+  function finishOnboard() {
+    try { localStorage.setItem(ONBOARD_KEY, "1"); } catch (e) { /* приватный режим */ }
+    var el = document.getElementById("onboard");
+    el.classList.remove("onboard--open");
+    setTimeout(function () { el.hidden = true; }, 200);
+  }
+
+  function maybeShowOnboarding() {
+    var seen = true;
+    try { seen = !!localStorage.getItem(ONBOARD_KEY); } catch (e) { /* приватный режим — не докучаем */ }
+    if (seen) return;
+    onboardIdx = 0;
+    renderOnboard();
+    var el = document.getElementById("onboard");
+    el.hidden = false;
+    requestAnimationFrame(function () { el.classList.add("onboard--open"); });
+  }
+
+  document.getElementById("onboard").addEventListener("click", function (e) {
+    if (e.target.closest("#onboard-next")) {
+      if (onboardIdx < onboardSteps.length - 1) {
+        onboardIdx++;
+        renderOnboard();
+      } else {
+        finishOnboard();
+      }
+    } else if (e.target.closest("#onboard-skip")) {
+      finishOnboard();
+    }
+  });
+
+  // ===================================================================
+  // Диплинк из уведомления: ?station=ID открывает карточку сразу
+  // ===================================================================
+  function maybeOpenFromDeepLink() {
+    if (!startStationId || startParamHandled) return;
+    startParamHandled = true;
+    var target = null;
+    for (var i = 0; i < places.length; i++) {
+      if (places[i].rows.some(function (r) { return r.id === startStationId; })) { target = places[i]; break; }
+    }
+    if (target) setTimeout(function () { openPlace(target.key, true); }, 350);
+    return !!target;
+  }
+
   function init() {
     applyTheme();
     Promise.all([fetchJson("/api/i18n"), fetchJson("/api/stations"), askLangFromBot()])
@@ -855,6 +1073,7 @@
         var loading = document.getElementById("loading");
         loading.classList.add("loading--hide");
         setTimeout(function () { loading.style.display = "none"; }, 300);
+        if (!maybeOpenFromDeepLink()) maybeShowOnboarding();
       })
       .catch(showLoadError);
   }

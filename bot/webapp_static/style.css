@@ -115,12 +115,14 @@ h1, h2, h3 { margin: 0; }
 .chips::-webkit-scrollbar { display: none; }
 .chip {
   flex: none; height: 36px; padding: 0 15px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 5px;
   background: var(--card); color: var(--text);
   font-weight: 700; font-size: 13.5px;
   box-shadow: var(--shadow-sm);
   border: 1px solid var(--line);
   transition: background 0.2s, color 0.2s, transform 0.1s;
 }
+.chip .i { width: 15px; height: 15px; }
 .chip:active { transform: scale(0.95); }
 .chip--on { background: var(--text); color: var(--bg); border-color: var(--text); }
 
@@ -152,9 +154,11 @@ body.tg-dark .pin { border-color: #dbe4ee; }
 .pin--low_fuel { background: var(--low_fuel); }
 .pin--closed { background: var(--closed); }
 .pin--no_data { background: var(--no_data); }
+.pin--mixed .i { filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.6)); }
 .pin--stale { opacity: 0.75; }
 .pin--active { transform: scale(1.28); box-shadow: 0 0 0 4px rgba(29, 78, 216, 0.35), 0 6px 16px rgba(0, 0, 0, 0.4); }
 .pin__pulse { position: absolute; inset: -3px; border-radius: 50%; background: var(--working); animation: pulse 2.2s ease-out infinite; }
+.pin__ring { position: absolute; inset: -6px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 2px var(--brand); animation: freshring 1.6s cubic-bezier(0.2, 0.8, 0.2, 1) 1; pointer-events: none; }
 .tag {
   position: absolute; left: 50%; bottom: 38px; transform: translateX(-50%);
   display: flex; gap: 3px; white-space: nowrap; pointer-events: none;
@@ -245,7 +249,43 @@ body.tg-dark .mini--queue { color: #a78bfa; }
 .pitem__side b { font-size: 13.5px; }
 .pitem__side small { font-size: 11.5px; color: var(--muted); }
 
+.summary-line { font-size: 12.5px; font-weight: 700; color: var(--muted); margin: -2px 0 8px; }
+
+.search-wrap { position: relative; margin-bottom: 10px; flex: none; }
+.search-wrap__icon { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); display: flex; }
+.search-wrap__icon .i { width: 16px; height: 16px; }
+.search-input {
+  width: 100%; height: 40px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--bg-2); color: var(--text); font-size: 14px;
+  padding: 0 34px 0 34px; -webkit-appearance: none;
+}
+.search-input::-webkit-search-cancel-button { display: none; }
+.search-input::placeholder { color: var(--muted); }
+.search-clear {
+  position: absolute; right: 7px; top: 50%; transform: translateY(-50%);
+  width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; color: var(--muted);
+}
+.search-clear .i { width: 14px; height: 14px; }
+
+.empty-state { text-align: center; padding: 30px 14px; color: var(--muted); }
+.empty-state .i { width: 30px; height: 30px; opacity: 0.6; margin-bottom: 8px; }
+.empty-state p { font-weight: 700; color: var(--text); margin: 0 0 4px; }
+.empty-state span { font-size: 13px; }
+
+.report-link {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  margin-top: 10px; padding: 10px; font-size: 13px; font-weight: 600; color: var(--muted);
+}
+.report-link .i { width: 15px; height: 15px; }
+.report-textarea {
+  width: 100%; min-height: 90px; margin-top: 2px; padding: 10px 12px; border-radius: 14px;
+  border: 1px solid var(--line); background: var(--bg-2); color: var(--text);
+  font: inherit; resize: vertical;
+}
+.report-textarea::placeholder { color: var(--muted); }
+
 .legend { display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 12px 2px 6px; font-size: 12px; color: var(--muted); }
+.legend__hint { font-size: 12px; color: var(--muted); padding: 0 2px 8px; }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 .legend__dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 .legend__dot--working { background: var(--working); }
@@ -348,6 +388,26 @@ body.tg-dark .weather-warn { color: #fcd34d; }
 .weather-src { margin-top: 8px; font-size: 11px; color: var(--muted); text-align: right; }
 .weather-src a { color: var(--muted); }
 
+/* ---------- онбординг ---------- */
+.onboard { position: fixed; inset: 0; z-index: 1050; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.onboard[hidden] { display: none; }
+.onboard__backdrop { position: absolute; inset: 0; background: rgba(2, 6, 23, 0.55); opacity: 0; transition: opacity 0.2s; }
+.onboard__card {
+  position: relative; width: 100%; max-width: 360px;
+  background: var(--bg); border-radius: var(--radius); padding: 20px 18px;
+  box-shadow: var(--shadow); text-align: center;
+  transform: translateY(16px) scale(0.98); opacity: 0; transition: transform 0.25s var(--ease), opacity 0.2s;
+}
+.onboard--open .onboard__backdrop { opacity: 1; }
+.onboard--open .onboard__card { transform: none; opacity: 1; }
+.onboard__card h3 { font-size: 18px; font-weight: 800; margin: 10px 0 6px; }
+.onboard__card p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.onboard__dots { display: flex; justify-content: center; gap: 6px; }
+.onboard__dot { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+.onboard__dot--on { background: var(--brand); }
+.onboard__actions { display: flex; gap: 8px; margin-top: 18px; }
+.onboard__actions .cta { height: 46px; font-size: 14.5px; }
+
 /* ---------- уведомление ---------- */
 .toast {
   position: fixed; left: 14px; right: 14px; z-index: 1100; max-width: 520px; margin: 0 auto;
@@ -383,6 +443,7 @@ body.tg-dark .weather-warn { color: #fcd34d; }
 @keyframes shimmer { to { background-position: -200% 0; } }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 @keyframes drop { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes freshring { from { transform: scale(0.85); opacity: 1; } to { transform: scale(1.55); opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

@@ -256,7 +256,7 @@ def notifications_settings_keyboard(settings: dict[str, bool], fuel_subs: set[st
 def notification_open_keyboard(station: Station, lang: str) -> InlineKeyboardMarkup:
     return kb(
         [[ib(btn("route", lang), url=maps_route_link(station.latitude, station.longitude)),
-          ib(btn("open_map", lang), web_app=f"{MAP_URL}?lang={lang}")]]
+          ib(btn("open_map", lang), web_app=f"{MAP_URL}?lang={lang}&station={station.id}")]]
     )
 
 
