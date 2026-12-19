@@ -73,6 +73,7 @@
     droplet: '<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>',
     flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
     search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+    star: '<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.02a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/>',
   };
   var STATUS_ICON = { working: "checkCircle2", queue: "users", low_fuel: "alertTriangle", closed: "xCircle", no_data: "circleDashed" };
   var WEATHER_ICON = { clear: "sun", cloudy: "cloud", fog: "cloudFog", drizzle: "cloudDrizzle", rain: "cloudRain", snow: "cloudSnow", storm: "cloudLightning" };
@@ -112,6 +113,10 @@
   var prevSignal = {}; // place.key -> "status,status,..." по всем видам топлива (без учёта фильтра)
   var startStationId = Number(new URLSearchParams(location.search).get("station")) || 0;
   var startParamHandled = false;
+  var favoriteIds = {}; // station_id -> true
+  var FADE_START_MIN = 30; // с этого возраста статус начинает "выцветать"
+  var FADE_FULL_MIN = 180; // с этого возраста — максимально выцвел
+  var CONFIRM_FROM_MIN = 30; // с этого возраста показываем кнопку "Актуально?"
   var ONBOARD_KEY = "angren_onboard_v1";
   var onboardSteps = ["onboard_1", "onboard_2", "onboard_3"];
   var onboardIdx = 0;
@@ -356,6 +361,53 @@
     return rows.length ? bestStatus(rows) : null;
   }
 
+  // "fresh" / "aging" / "stale" — для выцветания бейджа статуса по возрасту.
+  function ageTier(min) {
+    if (min == null) return "stale";
+    if (min < FADE_START_MIN) return "fresh";
+    if (min < FADE_FULL_MIN) return "aging";
+    return "stale";
+  }
+
+  function isPlaceFavorite(place) {
+    return place.rows.length > 0 && place.rows.every(function (r) { return favoriteIds[r.id]; });
+  }
+
+  function loadFavorites() {
+    if (!initData) return Promise.resolve();
+    return fetch("/api/favorites", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ initData: initData }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        favoriteIds = {};
+        if (j && j.ok) j.ids.forEach(function (id) { favoriteIds[id] = true; });
+      })
+      .catch(function () {});
+  }
+
+  function toggleFavoritePlace(place) {
+    if (!initData) {
+      toast(ui("mark_need_tg"), "warn");
+      return;
+    }
+    haptic();
+    var makeFav = !isPlaceFavorite(place);
+    var todo = place.rows.filter(function (r) { return !!favoriteIds[r.id] !== makeFav; });
+    Promise.all(todo.map(function (r) {
+      return fetch("/api/favorite_toggle", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ initData: initData, station_id: r.id }),
+      }).then(function (resp) { return resp.json().catch(function () { return {}; }); });
+    })).then(function (results) {
+      if (results.some(function (r) { return !r.ok; })) {
+        toast(ui("mark_error"), "warn");
+        return;
+      }
+      place.rows.forEach(function (r) { favoriteIds[r.id] = makeFav; });
+      toast(ui(makeFav ? "favorite_added_toast" : "favorite_removed_toast"), "ok");
+      renderSheet();
+    }).catch(function () { toast(ui("mark_error"), "warn"); });
+  }
+
   function anyMixedPlace() {
     return places.some(function (place) {
       var catsHere = CATEGORIES.filter(function (c) { return place.cats[c]; });
@@ -537,6 +589,7 @@
     if (v) document.documentElement.style.setProperty("--sheet-open", openSheetHeight() + "px");
     sheet.classList.toggle("sheet--open", v);
     document.body.classList.toggle("sheet-is-open", v);
+    document.getElementById("map").classList.toggle("map--receded", v);
   }
 
   // Высота шапки меняется (объявление, перенос строки) — карта и фильтр
@@ -555,11 +608,14 @@
       list = list.filter(function (p) { return normName(p.name).indexOf(q) !== -1; });
     }
     if (userPos) {
-      // Ближайшая РАБОТАЮЩАЯ заправка — первая, но только среди близких:
-      // закрытая за 10 км не должна стоять выше неизвестной в 300 метрах.
-      // Сначала группируем по расстоянию (рядом/далеко), и только ВНУТРИ
-      // "рядом" сортируем по статусу; "далеко" — просто по расстоянию.
+      // Избранное — всегда первым. Дальше: ближайшая РАБОТАЮЩАЯ заправка,
+      // но только среди близких — закрытая за 10 км не должна стоять выше
+      // неизвестной в 300 метрах. Сначала группируем по расстоянию
+      // (рядом/далеко), и только ВНУТРИ "рядом" сортируем по статусу;
+      // "далеко" — просто по расстоянию.
       list.sort(function (a, b) {
+        var fa = isPlaceFavorite(a), fb = isPlaceFavorite(b);
+        if (fa !== fb) return fa ? -1 : 1;
         var da = placeDistance(a), db = placeDistance(b);
         var nearA = da <= NEAR_SORT_RADIUS_M, nearB = db <= NEAR_SORT_RADIUS_M;
         if (nearA !== nearB) return nearA ? -1 : 1;
@@ -569,6 +625,8 @@
       });
     } else {
       list.sort(function (a, b) {
+        var fa = isPlaceFavorite(a), fb = isPlaceFavorite(b);
+        if (fa !== fb) return fa ? -1 : 1;
         var d = STATUS_RANK[bestStatus(placeRows(a))] - STATUS_RANK[bestStatus(placeRows(b))];
         return d || a.name.localeCompare(b.name);
       });
@@ -612,9 +670,12 @@
         var rows = placeRows(p);
         var dist = placeDistance(p);
         var age = freshestAge(rows);
+        var fav = isPlaceFavorite(p);
+        var tier = bestStatus(rows) !== "no_data" ? ageTier(age) : "fresh";
         html += '<li><button type="button" class="pitem" data-place="' + esc(p.key) + '">' +
-          '<span class="pitem__dot pitem__dot--' + bestStatus(rows) + '"></span>' +
-          '<span class="pitem__main"><b>' + esc(p.name) + '</b><span class="pitem__minis">' + rowsSummary(rows) + "</span></span>" +
+          '<span class="pitem__dot pitem__dot--' + bestStatus(rows) + " pitem__dot--" + tier + '"></span>' +
+          '<span class="pitem__main"><b>' + (fav ? '<span class="pitem__fav">' + icon("star") + "</span>" : "") + esc(p.name) +
+          '</b><span class="pitem__minis">' + rowsSummary(rows) + "</span></span>" +
           '<span class="pitem__side">' + (dist != null ? "<b>" + fmtDistance(dist) + "</b>" : "") +
           (age != null ? "<small>" + esc(ageText(age)) + "</small>" : "") + "</span></button></li>";
       });
@@ -637,16 +698,19 @@
   function renderPlace(place) {
     var rows = place.rows;
     var dist = placeDistance(place);
+    var fav = isPlaceFavorite(place);
     var html = '<div class="sheet__head sheet__head--place">' +
       '<button type="button" class="icon-btn" id="sheet-back" aria-label="' + esc(ui("back")) + '">' + icon("chevronLeft") + "</button>" +
       "<div><h2>" + esc(place.name) + "</h2>" +
-      '<div class="sheet__sub">' + icon("mapPin") + esc(place.address || "") + (dist != null ? " · " + fmtDistance(dist) : "") + "</div></div></div>";
+      '<div class="sheet__sub">' + icon("mapPin") + esc(place.address || "") + (dist != null ? " · " + fmtDistance(dist) : "") + "</div></div>" +
+      '<button type="button" class="icon-btn favorite-btn' + (fav ? " favorite-btn--on" : "") + '" id="cta-favorite" aria-label="' + esc(ui(fav ? "favorite_remove" : "favorite_add")) + '">' + icon("star") + "</button></div>";
     if (dataStale) html += '<div class="notice">' + esc(ui("stale_data")) + "</div>";
     html += '<div class="fuels">';
     rows.forEach(function (r) {
+      var tier = r.status !== "no_data" ? ageTier(r.minutes_ago) : "fresh";
       html += '<div class="fuel fuel--' + r.status + '">' +
         '<div class="fuel__top"><span class="fuel__name">' + esc(fuelText(r.fuel_type)) + "</span>" +
-        '<span class="badge badge--' + r.status + '">' + icon(STATUS_ICON[r.status]) + esc(statusText(r.status)) + "</span></div>";
+        '<span class="badge badge--' + r.status + " badge--" + tier + '">' + icon(STATUS_ICON[r.status]) + esc(statusText(r.status)) + "</span></div>";
       var meta = [];
       if (r.status !== "no_data") {
         if (r.minutes_ago != null) meta.push(icon("clock") + esc(ageText(r.minutes_ago)));
@@ -658,6 +722,9 @@
       }
       if (r.price) meta.push(icon("banknote") + fmtPrice(r.price) + " " + esc(ui("price_unit_sum")) + "/" + esc(r.price_unit[lang]));
       if (meta.length) html += '<div class="fuel__meta"><span>' + meta.join("</span><span>") + "</span></div>";
+      if (r.status !== "no_data" && r.minutes_ago != null && r.minutes_ago >= CONFIRM_FROM_MIN) {
+        html += '<button type="button" class="confirm-btn" data-cid="' + r.id + '" data-cstatus="' + r.status + '">' + icon("badgeCheck") + esc(ui("confirm_btn")) + "</button>";
+      }
       html += "</div>";
     });
     html += "</div>";
@@ -717,11 +784,47 @@
     if (e.target.closest("#cta-mark")) return startMarkFromList();
     if (e.target.closest("#cta-mark-place")) return openMarkModal(placeByKey[sheetMode.key]);
     if (e.target.closest("#cta-report")) return openReportModal(placeByKey[sheetMode.key]);
+    if (e.target.closest("#cta-favorite")) return toggleFavoritePlace(placeByKey[sheetMode.key]);
+    var confirmBtn = e.target.closest(".confirm-btn");
+    if (confirmBtn) return confirmRow(confirmBtn);
     if (e.target.closest("#search-clear")) {
       searchQuery = "";
       renderSheet();
     }
   });
+
+  function confirmRow(btn) {
+    if (!initData) {
+      toast(ui("mark_need_tg"), "warn");
+      return;
+    }
+    haptic();
+    btn.disabled = true;
+    var pos = freshUserPos();
+    var body = { initData: initData, station_id: Number(btn.dataset.cid), status: btn.dataset.cstatus };
+    if (pos) {
+      body.lat = pos.lat;
+      body.lng = pos.lng;
+    }
+    fetch("/api/mark", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().catch(function () { return {}; }); })
+      .then(function (j) {
+        if (j.ok) {
+          haptic("ok");
+          toast(j.message || "✅", "ok");
+          refresh();
+        } else {
+          haptic("warning");
+          btn.disabled = false;
+          toast(j.message || ui("confirm_error"), "warn");
+        }
+      })
+      .catch(function () {
+        haptic("error");
+        btn.disabled = false;
+        toast(ui("confirm_error"), "warn");
+      });
+  }
 
   sheetBody.addEventListener("input", function (e) {
     if (e.target.id !== "search-input") return;
@@ -970,9 +1073,21 @@
   }
 
   function refresh() {
+    // Если сейчас открыта карточка конкретной станции — запомним её статус
+    // ДО обновления данных, чтобы при реальном изменении статуса водитель,
+    // который на неё смотрит, почувствовал это через haptic (не только
+    // увидел незаметную смену цвета).
+    var watchedKey = sheetMode.kind === "place" ? sheetMode.key : null;
+    var watchedBefore = watchedKey && placeByKey[watchedKey] ? bestStatus(placeByKey[watchedKey].rows) : null;
     return Promise.all([fetchJson("/api/i18n"), fetchJson("/api/stations")])
       .then(function (res) {
         applyData(res[0], res[1]);
+        if (watchedBefore != null && placeByKey[watchedKey]) {
+          var after = bestStatus(placeByKey[watchedKey].rows);
+          if (after !== watchedBefore) {
+            haptic(STATUS_RANK[after] < STATUS_RANK[watchedBefore] ? "ok" : "warning");
+          }
+        }
         renderAll();
       })
       .catch(function () {
@@ -1064,7 +1179,7 @@
 
   function init() {
     applyTheme();
-    Promise.all([fetchJson("/api/i18n"), fetchJson("/api/stations"), askLangFromBot()])
+    Promise.all([fetchJson("/api/i18n"), fetchJson("/api/stations"), askLangFromBot(), loadFavorites()])
       .then(function (res) {
         if (!Array.isArray(res[1].json)) throw new Error("bad data");
         applyData(res[0], res[1]);

@@ -133,7 +133,11 @@ h1, h2, h3 { margin: 0; }
   bottom: calc(var(--peek) - var(--radius));
   z-index: 1;
   background: var(--bg-2);
+  transform: scale(1); transform-origin: center top;
+  transition: transform 0.35s var(--ease);
 }
+/* Лёгкая "просадка" карты, когда шторка раскрыта — ощущение глубины. */
+#map.map--receded { transform: scale(0.965); }
 body.tg-dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.88) contrast(0.92) saturate(0.6); }
 .leaflet-container { font-family: inherit; }
 .leaflet-bottom { margin-bottom: calc(var(--radius) + 2px); }
@@ -214,6 +218,7 @@ body.sheet-is-open .fab { opacity: 0; transform: translateY(20px); pointer-event
 .sheet__head { display: flex; align-items: center; gap: 8px; padding: 2px 0 8px; }
 .sheet__head h2 { font-size: 18px; font-weight: 800; letter-spacing: -0.2px; }
 .sheet__head--place h2 { font-size: 19px; }
+.sheet__head--place > div { flex: 1; min-width: 0; }
 .sheet__sub { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; margin-top: 1px; }
 .sheet__sub .i { width: 14px; height: 14px; }
 .sheet__sub:empty { display: none; }
@@ -312,6 +317,37 @@ body.tg-dark .mini--queue { color: #a78bfa; }
 .badge--low_fuel { background: var(--low_fuel); }
 .badge--closed { background: var(--closed); }
 .badge--no_data { background: var(--no_data); }
+/* Выцветание по возрасту данных — чтобы цвет не выглядел свежим, если
+   отметке уже давно никто не доверил обновление. */
+.badge--aging { filter: saturate(0.55) brightness(1.04); opacity: 0.85; }
+.badge--stale { filter: saturate(0.12); opacity: 0.68; }
+.pitem__dot--aging { filter: saturate(0.5); opacity: 0.8; }
+.pitem__dot--stale { filter: saturate(0.1); opacity: 0.62; }
+
+.confirm-btn {
+  margin-top: 8px; display: inline-flex; align-items: center; gap: 5px;
+  padding: 6px 11px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--bg-2); color: var(--text); font-size: 12.5px; font-weight: 700;
+}
+.confirm-btn .i { width: 14px; height: 14px; }
+.confirm-btn:disabled { opacity: 0.5; }
+
+.pitem__fav { color: #f5b400; display: inline-flex; vertical-align: -2px; margin-right: 3px; }
+.pitem__fav .i { width: 13px; height: 13px; fill: currentColor; }
+.favorite-btn { color: var(--muted); }
+.favorite-btn--on { color: #f5b400; }
+.favorite-btn--on .i { fill: currentColor; }
+
+/* Тёмная тема: мягкое свечение статуса вместо плоского цвета — иначе на
+   OLED-экранах плашки выглядят слишком резко. */
+body.tg-dark .badge--working { box-shadow: 0 0 14px -3px var(--working); }
+body.tg-dark .badge--queue { box-shadow: 0 0 14px -3px var(--queue); }
+body.tg-dark .badge--low_fuel { box-shadow: 0 0 14px -3px var(--low_fuel); }
+body.tg-dark .badge--closed { box-shadow: 0 0 14px -3px var(--closed); }
+body.tg-dark .pitem__dot--working { box-shadow: 0 0 10px -1px var(--working), 0 0 0 3px color-mix(in srgb, var(--working) 18%, transparent); }
+body.tg-dark .pitem__dot--queue { box-shadow: 0 0 10px -1px var(--queue), 0 0 0 3px color-mix(in srgb, var(--queue) 18%, transparent); }
+body.tg-dark .pitem__dot--low_fuel { box-shadow: 0 0 10px -1px var(--low_fuel), 0 0 0 3px color-mix(in srgb, var(--low_fuel) 18%, transparent); }
+body.tg-dark .pitem__dot--closed { box-shadow: 0 0 10px -1px var(--closed), 0 0 0 3px color-mix(in srgb, var(--closed) 18%, transparent); }
 
 .sheet__cta {
   position: sticky; bottom: 0; margin: auto -14px 0; padding: 10px 14px calc(10px + var(--safe-b));

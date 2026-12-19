@@ -8,6 +8,8 @@ API:
   POST /api/me        — язык пользователя (по подписанным данным Telegram)
   POST /api/mark      — отметка статуса из карты (Ф6), те же правила, что в боте
   POST /api/report    — жалоба на данные станции из карты, уходит админу в Telegram
+  POST /api/favorites — список id избранных станций пользователя
+  POST /api/favorite_toggle — добавить/убрать станцию из избранного
 """
 
 from __future__ import annotations
@@ -186,6 +188,12 @@ MAP_UI_TEXTS = {
     "report_sent": {"uz": "Rahmat! Admin xabaringizni oldi.", "ru": "Спасибо! Админ получил сообщение."},
     "report_error": {"uz": "Yuborib boʻlmadi. Keyinroq qayta urining.", "ru": "Не удалось отправить. Попробуйте позже."},
     "report_empty": {"uz": "Avval matn kiriting.", "ru": "Сначала введите текст."},
+    "confirm_btn": {"uz": "Hali ham shundaymi?", "ru": "Актуально?"},
+    "confirm_error": {"uz": "Saqlab boʻlmadi.", "ru": "Не удалось сохранить."},
+    "favorite_add": {"uz": "Sevimlilarga qoʻshish", "ru": "Добавить в избранное"},
+    "favorite_remove": {"uz": "Sevimlilardan olib tashlash", "ru": "Убрать из избранного"},
+    "favorite_added_toast": {"uz": "⭐ Sevimlilarga qoʻshildi — yoqilgʻi paydo boʻlsa, xabar beramiz", "ru": "⭐ Добавлено в избранное — сообщим, когда появится топливо"},
+    "favorite_removed_toast": {"uz": "☆ Sevimlilardan olib tashlandi", "ru": "☆ Убрано из избранного"},
 }
 
 STATUS_PLAIN = {
@@ -524,6 +532,39 @@ async def api_report(request: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
+# ----------------------------------------------------------------- favorites
+
+
+async def api_favorites(request: web.Request) -> web.Response:
+    body = await _read_json(request)
+    user = validate_init_data(str(body.get("initData", "")))
+    if not user:
+        return web.json_response({"ok": False}, status=401)
+    try:
+        ids = await db.get_user_favorite_ids(user["id"])
+    except Exception:
+        logger.exception("api_favorites failed")
+        return web.json_response({"ok": False, "error": "server"}, status=503)
+    return web.json_response({"ok": True, "ids": sorted(ids)})
+
+
+async def api_favorite_toggle(request: web.Request) -> web.Response:
+    body = await _read_json(request)
+    user = validate_init_data(str(body.get("initData", "")))
+    if not user:
+        return web.json_response({"ok": False}, status=401)
+    try:
+        station_id = int(body.get("station_id"))
+    except (TypeError, ValueError):
+        return web.json_response({"ok": False, "error": "bad_request"}, status=400)
+    try:
+        favorite = await db.toggle_favorite(user["id"], station_id)
+    except Exception:
+        logger.exception("api_favorite_toggle failed")
+        return web.json_response({"ok": False, "error": "server"}, status=503)
+    return web.json_response({"ok": True, "station_id": station_id, "favorite": favorite})
+
+
 # -------------------------------------------------------------------- page
 
 
@@ -574,5 +615,7 @@ def build_web_app(bot=None) -> web.Application:
     app.router.add_post("/api/me", api_me)
     app.router.add_post("/api/mark", api_mark)
     app.router.add_post("/api/report", api_report)
+    app.router.add_post("/api/favorites", api_favorites)
+    app.router.add_post("/api/favorite_toggle", api_favorite_toggle)
     app.router.add_static("/static/", path=STATIC_DIR, name="static")
     return app
